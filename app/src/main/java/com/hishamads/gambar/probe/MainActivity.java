@@ -72,7 +72,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     private static final String[] KEYWORDS = {
-            "zhonghong", "yftech", "autokit", "carlink", "carbit", "zlink", "gac", "vehicle", "avm", "camera", "can"
+            "zhonghong", "yftech", "autokit", "carlink", "carbit", "zlink", "gac", "vehicle", "avm", "camera", "can", "hud"
     };
     private static final String[] VENDOR_CLASSES = {
             "com.yftech.vehicle.sdk.CarInfoManager",
@@ -259,6 +259,7 @@ public class MainActivity extends Activity {
         safe("الجهاز والشاشة", this::device);
         safe("التطبيقات والخدمات", this::packages);
         safe("دوال خدمات السيارة", this::vendorClasses);
+        safe("بحث شامل: HUD والإشارات والكاميرات", this::scanClasses);
         safe("الاتصال بخدمات السيارة", this::binds);
         safe("البلوتوث", this::bluetooth);
         safe("الكاميرات", this::cameras);
@@ -379,6 +380,57 @@ public class MainActivity extends Activity {
             // nested Stub classes of AIDL interfaces carry the transaction ids
             for (Class<?> inner : k.getDeclaredClasses()) {
                 log("    صنف داخلي: " + inner.getSimpleName());
+            }
+        }
+    }
+
+    /** Lists class names inside the car-maker packages that look like HUD, turn signals, lights or cameras, with their methods. */
+    @SuppressWarnings("deprecation")
+    private void scanClasses() {
+        java.util.regex.Pattern names = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|signal|light|lamp|avm|panoram|360|camera)");
+        java.util.regex.Pattern deep = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|avm|panoram)");
+        int deepShown = 0;
+        for (String pkg : vendorPackages) {
+            String lp = pkg.toLowerCase(Locale.ROOT);
+            if (!(lp.contains("zhonghong") || lp.contains("yftech") || lp.contains("gac") || lp.contains("vehicle") || lp.contains("avm") || lp.contains("hud"))) continue;
+            try {
+                ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+                dalvik.system.DexFile df = new dalvik.system.DexFile(ai.sourceDir);
+                java.util.Enumeration<String> en = df.entries();
+                List<String> hits = new ArrayList<>();
+                while (en.hasMoreElements()) {
+                    String c = en.nextElement();
+                    String simple = c.substring(c.lastIndexOf('.') + 1);
+                    if (names.matcher(simple).find() && !c.startsWith("android") && !c.startsWith("kotlin")) hits.add(c);
+                }
+                df.close();
+                if (hits.isEmpty()) continue;
+                log("• " + pkg + ": " + hits.size() + " صنف");
+                Context pc = null;
+                try { pc = createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY); } catch (Throwable ignored) { }
+                int shown = 0;
+                for (String c : hits) {
+                    if (++shown > 60) { log("    …"); break; }
+                    log("    " + c);
+                    String simple = c.substring(c.lastIndexOf('.') + 1);
+                    if (pc != null && deep.matcher(simple).find() && deepShown < 25 && !simple.contains("$")) {
+                        deepShown++;
+                        try {
+                            Class<?> k = pc.getClassLoader().loadClass(c);
+                            int m = 0;
+                            for (Method me : k.getDeclaredMethods()) {
+                                if (!Modifier.isPublic(me.getModifiers())) continue;
+                                StringBuilder sb = new StringBuilder("        ").append(me.getName()).append('(');
+                                Class<?>[] ps = me.getParameterTypes();
+                                for (int i = 0; i < ps.length; i++) { if (i > 0) sb.append(", "); sb.append(ps[i].getSimpleName()); }
+                                log(sb.append(") → ").append(me.getReturnType().getSimpleName()).toString());
+                                if (++m >= 40) { log("        …"); break; }
+                            }
+                        } catch (Throwable e) { log("        (ما قدرت أقرأ دواله: " + e.getClass().getSimpleName() + ")"); }
+                    }
+                }
+            } catch (Throwable e) {
+                log("• " + pkg + ": تعذّر الفحص " + e.getClass().getSimpleName());
             }
         }
     }
