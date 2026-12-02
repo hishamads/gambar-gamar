@@ -23,8 +23,16 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Signing key
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_B64" ]; then echo "$SIGNING_KEYSTORE_B64" | base64 -d > app/gambar.jks; fi
+
       - name: Build
-        run: gradle :app:assembleDebug --no-daemon
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: gradle :app:assembleDebug --no-daemon -Pvc=${{ github.run_number }}
 
       - name: Rename
         run: cp app/build/outputs/apk/debug/app-debug.apk gambar-probe.apk

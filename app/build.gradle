@@ -11,8 +11,26 @@ android {
         minSdk 21
         // 28 on purpose: head units run older Android, and the legacy permission model keeps the probe simple.
         targetSdk 28
-        versionCode 1
-        versionName "0.1-probe"
+        versionCode((project.findProperty('vc') ?: '1').toInteger())
+        versionName "0.${(project.findProperty('vc') ?: '1')}-probe"
+    }
+
+    // One fixed key so every build can update the one before it from inside the app.
+    // The key is not in the repository: the build decodes it from a GitHub secret into app/gambar.jks.
+    def ks = file('gambar.jks')
+    if (ks.exists()) {
+        signingConfigs {
+            fixed {
+                storeFile ks
+                storeType 'pkcs12'
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'gambar'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+        buildTypes {
+            debug { signingConfig signingConfigs.fixed }
+        }
     }
 
     compileOptions {

@@ -1,6 +1,19 @@
 package com.hishamads.gambar.probe;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.provider.Settings;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.ClipData;
@@ -94,6 +107,32 @@ public class MainActivity extends Activity {
     private ComponentName autokit;
     private CameraDevice openCam;
     private android.hardware.Camera legacyCam;
+    private LinearLayout settingsPanel;
+    private TextView updStatus;
+    private boolean updating;
+
+    private static final String RELEASES = "https://api.github.com/repos/hishamads/gambar-gamar/releases/latest";
+    private static final String ACTION_INSTALL = "com.hishamads.gambar.probe.INSTALL_RESULT";
+
+    private final BroadcastReceiver installResult = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
+            if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(confirm);
+                    setUpd("اضغط «تثبيت» في النافذة اللي ظهرت");
+                }
+            } else if (st == PackageInstaller.STATUS_SUCCESS) {
+                setUpd("✓ تم التحديث");
+                updating = false;
+            } else {
+                setUpd("✗ ما تم التحديث: " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+                updating = false;
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -103,6 +142,7 @@ public class MainActivity extends Activity {
         t.start();
         bg = new Handler(t.getLooper());
         setContentView(buildUi());
+        registerReceiver(installResult, new IntentFilter(ACTION_INSTALL));
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
         }
@@ -126,6 +166,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, 16, 0, 16);
+        row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
         row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
         row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
@@ -134,6 +175,18 @@ public class MainActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.addView(row);
         root.addView(hs);
+
+        settingsPanel = new LinearLayout(this);
+        settingsPanel.setOrientation(LinearLayout.VERTICAL);
+        settingsPanel.setBackgroundColor(Color.parseColor("#141922"));
+        settingsPanel.setPadding(28, 20, 28, 20);
+        settingsPanel.setVisibility(View.GONE);
+        settingsPanel.addView(text("الإعدادات", 24, "#E8B85C"));
+        settingsPanel.addView(text("النسخة الحالية: " + versionName() + " (رقم " + versionCode() + ")", 18, "#F4F1EA"));
+        settingsPanel.addView(button("⟳  تحديث التطبيق", v -> { if (!updating) bg.post(this::checkUpdate); }));
+        updStatus = text("", 18, "#A7A39A");
+        settingsPanel.addView(updStatus);
+        root.addView(settingsPanel);
 
         camButtons = new LinearLayout(this);
         camButtons.setOrientation(LinearLayout.HORIZONTAL);
@@ -517,6 +570,105 @@ public class MainActivity extends Activity {
             log("");
             log("حُفظ التقرير في: " + f.getAbsolutePath());
         } catch (Throwable e) { log("تعذّر حفظ التقرير: " + e); }
+    }
+
+    // ---------- Update from GitHub ----------
+
+    private int versionCode() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable e) { return 0; }
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable e) { return "?"; }
+    }
+
+    private void setUpd(String s) {
+        ui.post(() -> updStatus.setText(s));
+    }
+
+    private HttpURLConnection open(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setRequestProperty("User-Agent", "gambar-gamar");
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        return c;
+    }
+
+    private void checkUpdate() {
+        updating = true;
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                setUpd("اسمح لقمبر قمر بتثبيت التحديثات من الصفحة اللي ظهرت، ثم ارجع واضغط «تحديث» مرة ثانية");
+                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                updating = false;
+                return;
+            }
+            setUpd("أبحث عن تحديث…");
+            HttpURLConnection c = open(RELEASES);
+            c.setRequestProperty("Accept", "application/vnd.github+json");
+            String body;
+            try (InputStream in = c.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                body = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+            }
+            JSONObject j = new JSONObject(body);
+            String tag = j.getString("tag_name");
+            int latest = Integer.parseInt(tag.replaceAll("\\D+", ""));
+            int cur = versionCode();
+            if (latest <= cur) {
+                setUpd("✓ عندك آخر نسخة (رقم " + cur + ")");
+                updating = false;
+                return;
+            }
+            String apk = null;
+            JSONArray assets = j.getJSONArray("assets");
+            for (int k = 0; k < assets.length(); k++) {
+                JSONObject a = assets.getJSONObject(k);
+                if (a.getString("name").endsWith(".apk")) { apk = a.getString("browser_download_url"); break; }
+            }
+            if (apk == null) { setUpd("التحديث ما فيه ملف تطبيق"); updating = false; return; }
+            setUpd("ينزّل النسخة رقم " + latest + "…");
+            PackageInstaller pi = getPackageManager().getPackageInstaller();
+            int sid = pi.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+            try (PackageInstaller.Session session = pi.openSession(sid)) {
+                HttpURLConnection d = open(apk);
+                int total = d.getContentLength();
+                try (InputStream in = d.getInputStream(); OutputStream o = session.openWrite("update.apk", 0, total > 0 ? total : -1)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    long done = 0;
+                    int lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        o.write(buf, 0, n);
+                        done += n;
+                        if (total > 0) {
+                            int pct = (int) (done * 100 / total);
+                            if (pct != lastPct && pct % 10 == 0) { lastPct = pct; setUpd("ينزّل النسخة رقم " + latest + "… " + pct + "%"); }
+                        }
+                    }
+                    session.fsync(o);
+                }
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? (1 << 25) : 0);
+                Intent done = new Intent(ACTION_INSTALL).setPackage(getPackageName());
+                PendingIntent pend = PendingIntent.getBroadcast(this, sid, done, flags);
+                setUpd("يجهّز التثبيت…");
+                session.commit(pend.getIntentSender());
+            }
+        } catch (Throwable e) {
+            setUpd("✗ تعذّر التحديث: " + e.getMessage());
+            updating = false;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(installResult); } catch (Throwable ignored) { }
+        super.onDestroy();
     }
 
     @Override
