@@ -1,0 +1,527 @@
+package com.hishamads.gambar.probe;
+
+import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
+import android.graphics.Color;
+import android.graphics.SurfaceTexture;
+import android.graphics.Typeface;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * قمبر قمر — فحص السيارة (نسخة تجريبية).
+ * يقرأ فقط: لا يرسل أي أمر للسيارة، ولا يستدعي أي دالة من خدمات السيارة.
+ * يكتشف: الشاشة، خدمات الشركة المصنّعة وأسماء دوالها، البلوتوث، الكاميرات، و Autokit.
+ */
+public class MainActivity extends Activity {
+
+    private static final String[] KEYWORDS = {
+            "zhonghong", "yftech", "autokit", "carlink", "carbit", "zlink", "gac", "vehicle", "avm", "camera", "can"
+    };
+    private static final String[] VENDOR_CLASSES = {
+            "com.yftech.vehicle.sdk.CarInfoManager",
+            "com.yftech.vehicle.sdk.CarLightManager",
+            "com.yftech.vehicle.sdk.AirConditionManager",
+            "com.yftech.vehicle.sdk.CarDoorManager",
+            "com.yftech.vehicle.sdk.CarSeatManager",
+            "com.yftech.vehicle.sdk.CarWindowManager",
+            "com.yftech.vehicle.sdk.CarConfig",
+            "com.zhonghong.cancommon.ICanInterface",
+            "com.zhonghong.cancommon.ICanDataCallback",
+            "com.zhonghong.ac.IACControlInterface",
+            "com.zhonghong.bluetooth.aidl.IBtCtrlInterface",
+            "com.zhonghong.mediaaidl.radio.IRadioAidlInterface",
+            "com.zhonghong.mediaaidl.usbmusic.IUsbMusicAidlInterface"
+    };
+    // label, action, package, class
+    private static final String[][] BINDS = {
+            {"خدمة المكيف", "com.zhonghong.intent.action.ac", "com.zhonghong.ac", null},
+            {"خدمة بيانات السيارة CAN", "com.zhonghong.intent.action.can", "com.zhonghong.can", null},
+            {"خدمة البلوتوث", null, "com.zhonghong.bluetooth", "com.zhonghong.bluetooth.service.BtService"},
+            {"الخدمة العامة", null, "com.zhonghong.logic", "com.zhonghong.logic.service.LogicService"}
+    };
+
+    private final StringBuilder report = new StringBuilder();
+    private final List<String> vendorPackages = new ArrayList<>();
+    private TextView out;
+    private LinearLayout camButtons;
+    private TextureView texture;
+    private Handler ui;
+    private Handler bg;
+    private ComponentName autokit;
+    private CameraDevice openCam;
+    private android.hardware.Camera legacyCam;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ui = new Handler(Looper.getMainLooper());
+        HandlerThread t = new HandlerThread("probe");
+        t.start();
+        bg = new Handler(t.getLooper());
+        setContentView(buildUi());
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
+        }
+        bg.post(this::runAll);
+    }
+
+    // ---------- UI ----------
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.parseColor("#0A0D12"));
+        root.setPadding(32, 24, 32, 24);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        TextView title = text("قمبر قمر — فحص السيارة", 30, "#E8B85C");
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+        root.addView(text("يقرأ فقط ولا يغيّر شيئاً في السيارة. صوّر الشاشة أو انسخ التقرير وأرسله.", 18, "#A7A39A"));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, 16, 0, 16);
+        row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
+        row.addView(button("افتح Autokit", v -> openAutokit(false)));
+        row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
+        row.addView(button("انسخ التقرير", v -> copyReport()));
+        row.addView(button("أوقف الكاميرا", v -> stopCameras()));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.addView(row);
+        root.addView(hs);
+
+        camButtons = new LinearLayout(this);
+        camButtons.setOrientation(LinearLayout.HORIZONTAL);
+        HorizontalScrollView hs2 = new HorizontalScrollView(this);
+        hs2.addView(camButtons);
+        root.addView(hs2);
+
+        texture = new TextureView(this);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(960, 540);
+        tp.setMargins(0, 12, 0, 12);
+        tp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(texture, tp);
+
+        out = text("جاري الفحص…", 17, "#F4F1EA");
+        out.setTextIsSelectable(true);
+        out.setTypeface(Typeface.MONOSPACE);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(out);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return root;
+    }
+
+    private TextView text(String s, int sp, String color) {
+        TextView tv = new TextView(this);
+        tv.setText(s);
+        tv.setTextSize(sp);
+        tv.setTextColor(Color.parseColor(color));
+        tv.setPadding(0, 6, 0, 6);
+        return tv;
+    }
+
+    private Button button(String s, View.OnClickListener l) {
+        Button btn = new Button(this);
+        btn.setText(s);
+        btn.setTextSize(18);
+        btn.setAllCaps(false);
+        btn.setMinHeight(110);
+        btn.setPadding(32, 0, 32, 0);
+        btn.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, 0, 16, 0);
+        btn.setLayoutParams(p);
+        return btn;
+    }
+
+    private void log(String s) {
+        synchronized (report) {
+            report.append(s).append('\n');
+        }
+        ui.post(() -> {
+            synchronized (report) {
+                out.setText(report.toString());
+            }
+        });
+    }
+
+    private void section(String s) {
+        log("");
+        log("===== " + s + " =====");
+    }
+
+    // ---------- Probe ----------
+
+    private void runAll() {
+        synchronized (report) {
+            report.setLength(0);
+        }
+        vendorPackages.clear();
+        log("قمبر قمر — تقرير الفحص 0.1");
+        safe("الجهاز والشاشة", this::device);
+        safe("التطبيقات والخدمات", this::packages);
+        safe("دوال خدمات السيارة", this::vendorClasses);
+        safe("الاتصال بخدمات السيارة", this::binds);
+        safe("البلوتوث", this::bluetooth);
+        safe("الكاميرات", this::cameras);
+        safe("التقسيم وتعدد النوافذ", this::multiWindow);
+        bg.postDelayed(this::save, 6000);
+    }
+
+    private interface Step { void run() throws Exception; }
+
+    private void safe(String name, Step s) {
+        section(name);
+        try {
+            s.run();
+        } catch (Throwable e) {
+            log("خطأ: " + e);
+        }
+    }
+
+    private void device() {
+        log("الشركة: " + Build.MANUFACTURER + " | الموديل: " + Build.MODEL + " | الجهاز: " + Build.DEVICE);
+        log("اللوحة: " + Build.BOARD + " | العتاد: " + Build.HARDWARE);
+        log("أندرويد: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        log("المعالج: " + Arrays.toString(Build.SUPPORTED_ABIS));
+        DisplayMetrics dm = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        log("الشاشة: " + dm.widthPixels + " × " + dm.heightPixels + " بكسل، الكثافة " + dm.densityDpi + " dpi");
+    }
+
+    private void packages() throws Exception {
+        PackageManager pm = getPackageManager();
+        List<PackageInfo> all = pm.getInstalledPackages(0);
+        log("عدد التطبيقات: " + all.size());
+        for (PackageInfo p : all) {
+            String n = p.packageName.toLowerCase(Locale.ROOT);
+            boolean hit = false;
+            for (String k : KEYWORDS) {
+                if (n.contains(k)) { hit = true; break; }
+            }
+            if (!hit) continue;
+            vendorPackages.add(p.packageName);
+            boolean sys = p.applicationInfo != null && (p.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            log("• " + p.packageName + (sys ? " [نظام]" : "") + " v" + p.versionName);
+            try {
+                PackageInfo full = pm.getPackageInfo(p.packageName, PackageManager.GET_SERVICES);
+                if (full.services != null) {
+                    for (ServiceInfo s : full.services) {
+                        log("    خدمة: " + s.name + (s.exported ? " (مفتوحة)" : " (مغلقة)")
+                                + (s.permission != null ? " إذن=" + s.permission : ""));
+                    }
+                }
+            } catch (Throwable e) {
+                log("    تعذّر قراءة الخدمات: " + e.getClass().getSimpleName());
+            }
+        }
+        // Autokit by launcher label
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo r : pm.queryIntentActivities(launcher, 0)) {
+            CharSequence label = r.loadLabel(pm);
+            String pkg = r.activityInfo.packageName;
+            if ((label != null && label.toString().toLowerCase(Locale.ROOT).contains("autokit"))
+                    || pkg.toLowerCase(Locale.ROOT).contains("autokit")) {
+                autokit = new ComponentName(pkg, r.activityInfo.name);
+                log("Autokit: موجود → " + pkg + "/" + r.activityInfo.name);
+            }
+        }
+        if (autokit == null) log("Autokit: ما لقيته بين التطبيقات");
+        String[] libs = pm.getSystemSharedLibraryNames();
+        if (libs != null) {
+            for (String l : libs) {
+                String ll = l.toLowerCase(Locale.ROOT);
+                if (ll.contains("yftech") || ll.contains("zhonghong") || ll.contains("vehicle") || ll.contains("car")) {
+                    log("مكتبة نظام: " + l);
+                }
+            }
+        }
+    }
+
+    private void vendorClasses() {
+        List<String> places = new ArrayList<>(vendorPackages);
+        for (String extra : new String[]{"com.yftech.car.framework", "com.yftech.vehicle.sdk", "com.zhonghong.can", "com.zhonghong.ac", "com.zhonghong.bluetooth"}) {
+            if (!places.contains(extra)) places.add(extra);
+        }
+        for (String cls : VENDOR_CLASSES) {
+            Class<?> k = null;
+            String where = null;
+            try {
+                k = getClassLoader().loadClass(cls);
+                where = "مكتبة النظام";
+            } catch (Throwable ignored) { }
+            if (k == null) {
+                for (String pkg : places) {
+                    try {
+                        Context c = createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+                        k = c.getClassLoader().loadClass(cls);
+                        where = pkg;
+                        break;
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (k == null) {
+                log("✗ " + cls + " — غير موجود");
+                continue;
+            }
+            log("✓ " + cls + " — من " + where);
+            int shown = 0;
+            for (Method m : k.getDeclaredMethods()) {
+                if (!Modifier.isPublic(m.getModifiers())) continue;
+                StringBuilder sb = new StringBuilder("    ").append(m.getName()).append('(');
+                Class<?>[] ps = m.getParameterTypes();
+                for (int i = 0; i < ps.length; i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(ps[i].getSimpleName());
+                }
+                sb.append(") → ").append(m.getReturnType().getSimpleName());
+                log(sb.toString());
+                if (++shown >= 80) { log("    …"); break; }
+            }
+            // nested Stub classes of AIDL interfaces carry the transaction ids
+            for (Class<?> inner : k.getDeclaredClasses()) {
+                log("    صنف داخلي: " + inner.getSimpleName());
+            }
+        }
+    }
+
+    private void binds() {
+        PackageManager pm = getPackageManager();
+        for (String[] b : BINDS) {
+            final String label = b[0];
+            Intent i = new Intent();
+            if (b[1] != null) i.setAction(b[1]);
+            i.setPackage(b[2]);
+            if (b[3] != null) i.setComponent(new ComponentName(b[2], b[3]));
+            List<ResolveInfo> found = pm.queryIntentServices(i, 0);
+            log(label + ": " + (found.isEmpty() ? "غير موجودة" : "موجودة (" + found.size() + ")"));
+            if (found.isEmpty()) continue;
+            ServiceConnection conn = new ServiceConnection() {
+                @Override public void onServiceConnected(ComponentName n, IBinder binder) {
+                    String d;
+                    try { d = binder.getInterfaceDescriptor(); } catch (Throwable e) { d = "؟ " + e.getClass().getSimpleName(); }
+                    log("  ✓ " + label + " تجاوبت — الواجهة: " + d);
+                    try { unbindService(this); } catch (Throwable ignored) { }
+                }
+                @Override public void onServiceDisconnected(ComponentName n) { }
+            };
+            try {
+                boolean ok = bindService(i, conn, Context.BIND_AUTO_CREATE);
+                log("  طلب الاتصال: " + (ok ? "مقبول، ننتظر الرد…" : "مرفوض"));
+            } catch (SecurityException se) {
+                log("  ✗ مرفوض لعدم وجود صلاحية: " + se.getMessage());
+            } catch (Throwable e) {
+                log("  ✗ " + e);
+            }
+        }
+    }
+
+    private void bluetooth() {
+        BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+        if (a == null) { log("لا يوجد بلوتوث"); return; }
+        log("البلوتوث: " + (a.isEnabled() ? "شغّال" : "طافي") + " | اسم السيارة: " + a.getName());
+        try {
+            for (BluetoothDevice d : a.getBondedDevices()) {
+                log("• مقترن: " + d.getName() + " (" + d.getAddress() + ")");
+            }
+        } catch (Throwable e) { log("الأجهزة المقترنة: " + e.getClass().getSimpleName()); }
+        int[][] profiles = {{2, 0}, {1, 0}, {11, 0}, {12, 0}, {16, 0}};
+        String[] names = {"A2DP", "سماعة/مكالمات", "A2DP استقبال", "تحكم AVRCP", "مكالمات السيارة HFP"};
+        for (int i = 0; i < profiles.length; i++) {
+            try {
+                int st = a.getProfileConnectionState(profiles[i][0]);
+                log("  " + names[i] + ": " + (st == 2 ? "متصل" : st == 1 ? "يتصل" : "غير متصل"));
+            } catch (Throwable e) { log("  " + names[i] + ": غير مدعوم"); }
+        }
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        log("صوت يشتغل الآن: " + (am.isMusicActive() ? "نعم" : "لا") + " | مستوى الوسائط: "
+                + am.getStreamVolume(AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+    }
+
+    private void cameras() throws Exception {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 21) {
+            CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
+            String[] ids = cm.getCameraIdList();
+            log("كاميرات (camera2): " + ids.length);
+            for (String id : ids) {
+                String info = "";
+                try {
+                    CameraCharacteristics ch = cm.getCameraCharacteristics(id);
+                    Integer f = ch.get(CameraCharacteristics.LENS_FACING);
+                    Object size = ch.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE);
+                    info = " اتجاه=" + f + " دقة=" + size;
+                } catch (Throwable e) { info = " " + e.getClass().getSimpleName(); }
+                log("• كاميرا " + id + info);
+                labels.add("كاميرا " + id);
+                actions.add(() -> openCamera2(id));
+            }
+        }
+        int legacy = android.hardware.Camera.getNumberOfCameras();
+        log("كاميرات (النظام القديم): " + legacy);
+        for (int i = 0; i < legacy; i++) {
+            final int idx = i;
+            labels.add("قديم " + i);
+            actions.add(() -> openLegacy(idx));
+        }
+        ui.post(() -> {
+            camButtons.removeAllViews();
+            for (int k = 0; k < labels.size(); k++) {
+                final Runnable r = actions.get(k);
+                camButtons.addView(button(labels.get(k), v -> r.run()));
+            }
+        });
+        log("جرّب كل زر كاميرا، وصوّر الشاشة إذا ظهرت الصورة (أمامية، خلفية، يمين، يسار، أو 360).");
+    }
+
+    private void multiWindow() {
+        PackageManager pm = getPackageManager();
+        log("نوافذ حرة: " + pm.hasSystemFeature("android.software.freeform_window_management"));
+        if (Build.VERSION.SDK_INT >= 24) {
+            ui.post(() -> log("التطبيق الآن داخل تقسيم: " + isInMultiWindowMode()));
+        }
+        log("لتجربة التقسيم: اضغط «Autokit بجانب التطبيق». إذا انقسمت الشاشة فهي تدعم التقسيم.");
+    }
+
+    // ---------- Actions ----------
+
+    private void openAutokit(boolean adjacent) {
+        if (autokit == null) { log("Autokit غير موجود"); return; }
+        Intent i = new Intent(Intent.ACTION_MAIN).setComponent(autokit).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (adjacent && Build.VERSION.SDK_INT >= 24) {
+            i.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+        }
+        try {
+            startActivity(i);
+            log("فتحت Autokit" + (adjacent ? " بجانب التطبيق" : ""));
+        } catch (Throwable e) { log("تعذّر فتح Autokit: " + e); }
+    }
+
+    private void openCamera2(String id) {
+        stopCameras();
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
+            log("اسمح بالكاميرا ثم اضغط الزر مرة ثانية");
+            return;
+        }
+        SurfaceTexture st = texture.getSurfaceTexture();
+        if (st == null) { log("مساحة العرض غير جاهزة، جرّب بعد ثانية"); return; }
+        try {
+            CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
+            cm.openCamera(id, new CameraDevice.StateCallback() {
+                @Override public void onOpened(CameraDevice d) {
+                    openCam = d;
+                    try {
+                        st.setDefaultBufferSize(1280, 720);
+                        final Surface s = new Surface(st);
+                        final CaptureRequest.Builder rb = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                        rb.addTarget(s);
+                        d.createCaptureSession(Arrays.asList(s), new CameraCaptureSession.StateCallback() {
+                            @Override public void onConfigured(CameraCaptureSession ss) {
+                                try {
+                                    ss.setRepeatingRequest(rb.build(), null, bg);
+                                    log("✓ كاميرا " + id + " تعرض الآن — هل تظهر صورة؟ صوّرها");
+                                } catch (Throwable e) { log("✗ كاميرا " + id + ": " + e); }
+                            }
+                            @Override public void onConfigureFailed(CameraCaptureSession ss) { log("✗ كاميرا " + id + ": فشل الإعداد"); }
+                        }, bg);
+                    } catch (Throwable e) { log("✗ كاميرا " + id + ": " + e); }
+                }
+                @Override public void onDisconnected(CameraDevice d) { d.close(); }
+                @Override public void onError(CameraDevice d, int err) { log("✗ كاميرا " + id + " خطأ " + err); d.close(); }
+            }, bg);
+        } catch (Throwable e) { log("✗ كاميرا " + id + ": " + e); }
+    }
+
+    private void openLegacy(int idx) {
+        stopCameras();
+        SurfaceTexture st = texture.getSurfaceTexture();
+        if (st == null) { log("مساحة العرض غير جاهزة"); return; }
+        try {
+            legacyCam = android.hardware.Camera.open(idx);
+            legacyCam.setPreviewTexture(st);
+            legacyCam.startPreview();
+            log("✓ الكاميرا القديمة " + idx + " تعرض الآن — هل تظهر صورة؟");
+        } catch (Throwable e) { log("✗ الكاميرا القديمة " + idx + ": " + e); }
+    }
+
+    private void stopCameras() {
+        try { if (openCam != null) openCam.close(); } catch (Throwable ignored) { }
+        openCam = null;
+        try { if (legacyCam != null) { legacyCam.stopPreview(); legacyCam.release(); } } catch (Throwable ignored) { }
+        legacyCam = null;
+    }
+
+    private void copyReport() {
+        ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        synchronized (report) {
+            cb.setPrimaryClip(ClipData.newPlainText("gambar-report", report.toString()));
+        }
+        log("نسخت التقرير");
+    }
+
+    private void save() {
+        try {
+            File f = new File(getExternalFilesDir(null), "gambar-report.txt");
+            try (FileOutputStream o = new FileOutputStream(f)) {
+                synchronized (report) {
+                    o.write(report.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            log("");
+            log("حُفظ التقرير في: " + f.getAbsolutePath());
+        } catch (Throwable e) { log("تعذّر حفظ التقرير: " + e); }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopCameras();
+    }
+}

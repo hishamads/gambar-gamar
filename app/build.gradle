@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.hishamads.gambar.probe'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.hishamads.gambar.probe"
+        minSdk 21
+        // 28 on purpose: head units run older Android, and the legacy permission model keeps the probe simple.
+        targetSdk 28
+        versionCode 1
+        versionName "0.1-probe"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
