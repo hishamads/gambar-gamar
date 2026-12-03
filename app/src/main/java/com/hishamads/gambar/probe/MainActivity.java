@@ -183,6 +183,7 @@ public class MainActivity extends Activity {
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
         row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
+        row.addView(button("أرسل التقرير", v -> shareReport()));
         row.addView(button("أوقف الكاميرا", v -> { stopCameras(); showTexture(false); }));
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.addView(row);
@@ -208,21 +209,25 @@ public class MainActivity extends Activity {
         hs2.addView(camButtons);
         root.addView(hs2);
 
-        texture = new TextureView(this);
-        texture.setVisibility(View.GONE);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(640, 360);
-        tp.setMargins(0, 12, 0, 12);
-        tp.gravity = Gravity.CENTER_HORIZONTAL;
-        root.addView(texture, tp);
+        // Car screens are wide and short: the report and the camera sit side by side, and the camera
+        // view only takes room once a camera button is pressed (it used to push the report off screen).
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        out = text("جاري الفحص…", 16, "#F4F1EA");
-        out.setBackgroundColor(Color.parseColor("#141922"));
-        out.setPadding(20, 16, 20, 16);
+        out = text("جاري الفحص…", 17, "#F4F1EA");
         out.setTextIsSelectable(true);
         out.setTypeface(Typeface.MONOSPACE);
         ScrollView sv = new ScrollView(this);
         sv.addView(out);
-        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        body.addView(sv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        texture = new TextureView(this);
+        texture.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(640, 360);
+        tp.setMargins(16, 0, 0, 0);
+        tp.gravity = Gravity.TOP;
+        body.addView(texture, tp);
         return root;
     }
 
@@ -576,6 +581,7 @@ public class MainActivity extends Activity {
 
     private void openCamera2(String id) {
         stopCameras();
+        showTexture();
         showTexture(true);
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
@@ -613,6 +619,7 @@ public class MainActivity extends Activity {
 
     private void openLegacy(int idx) {
         stopCameras();
+        showTexture();
         showTexture(true);
         SurfaceTexture st = texture.getSurfaceTexture();
         if (st == null) { ui.postDelayed(() -> { if (texture.getSurfaceTexture() != null) openLegacy(idx); else log("مساحة العرض غير جاهزة، اضغط الزر مرة ثانية"); }, 700); return; }
@@ -628,11 +635,22 @@ public class MainActivity extends Activity {
         ui.post(() -> texture.setVisibility(on ? View.VISIBLE : View.GONE));
     }
 
+    private void showTexture() {
+        if (texture.getVisibility() != View.VISIBLE) texture.setVisibility(View.VISIBLE);
+    }
+
     private void stopCameras() {
         try { if (openCam != null) openCam.close(); } catch (Throwable ignored) { }
         openCam = null;
         try { if (legacyCam != null) { legacyCam.stopPreview(); legacyCam.release(); } } catch (Throwable ignored) { }
         legacyCam = null;
+    }
+
+    private void shareReport() {
+        String text;
+        synchronized (report) { text = report.toString(); }
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "تقرير فحص قمبر قمر");
+        try { startActivity(Intent.createChooser(i, "أرسل التقرير عبر")); } catch (Throwable e) { log("ما فيه تطبيق للمشاركة على الشاشة: " + e.getClass().getSimpleName()); }
     }
 
     private void copyReport() {
