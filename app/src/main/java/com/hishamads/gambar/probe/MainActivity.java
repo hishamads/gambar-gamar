@@ -260,6 +260,7 @@ public class MainActivity extends Activity {
         out = text("اختر فحصاً من صف التقارير، وكل زر يكتب تقريره وحده.", 17, "#F4F1EA");
         out.setTextIsSelectable(true);
         out.setTypeface(Typeface.MONOSPACE);
+        out.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         ScrollView sv = new ScrollView(this);
         sv.addView(out);
         body.addView(sv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -285,13 +286,14 @@ public class MainActivity extends Activity {
     private Button button(String s, View.OnClickListener l) {
         Button btn = new Button(this);
         btn.setText(s);
-        btn.setTextSize(18);
+        btn.setTextSize(15);
         btn.setAllCaps(false);
-        btn.setMinHeight(110);
-        btn.setPadding(32, 0, 32, 0);
+        btn.setMinHeight(84);
+        btn.setMinimumHeight(84);
+        btn.setPadding(18, 0, 18, 0);
         btn.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.setMargins(0, 0, 16, 0);
+        p.setMargins(0, 0, 10, 0);
         btn.setLayoutParams(p);
         return btn;
     }
@@ -1071,8 +1073,9 @@ public class MainActivity extends Activity {
             };
             Object cb = cl.loadClass(CAN_CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, canCallback);
             canIface.getClass().getMethod("registerCallback", cl.loadClass(CAN_CB)).invoke(canIface, cb);
-            logTo(T_CAN, "✓ اشتركت في بيانات السيارة الحية. انتظر التغيّرات…");
-            bg.postDelayed(this::canSummary, 20000);
+            learnUntil = System.currentTimeMillis() + 25000;
+            logTo(T_CAN, "✓ اشتركت. ⏳ لا تحرك شيئاً 25 ثانية: أتعلّم القيم اللي تتغير من نفسها…");
+            bg.postDelayed(() -> logTo(T_CAN, "✅ جاهز. تجاهلت " + noisy.size() + " قيمة متغيرة من نفسها. ابدأ الآن: 📍 علامة ثم الحركة."), 25500);
         } catch (Throwable e) {
             Throwable c = e.getCause() != null ? e.getCause() : e;
             logTo(T_CAN, "✗ ما قدرت أشترك في بيانات السيارة: " + c);
@@ -1084,6 +1087,9 @@ public class MainActivity extends Activity {
     private final Map<String, Integer> byteChanges = new HashMap<>();
     private int markNo;
     private boolean canTypeLogged;
+    // أول 25 ثانية: يتعلّم البايتات اللي تتغير من نفسها (عدّادات) بدون ما يكتب شيئاً، وبعدها يعرض التغييرات الحقيقية فقط.
+    private long learnUntil;
+    private final java.util.Set<String> noisy = new java.util.HashSet<>();
 
     /** يضيف علامة مرقّمة في التقرير: اضغطها قبل كل حركة (إشارة، قير، باب) عشان نعرف أي تغيير يخص أي حركة. */
     private void mark() {
@@ -1123,20 +1129,23 @@ public class MainActivity extends Activity {
                     int msg = keys.get(q);
                     byte[] now = ((byte[]) vals.get(q)).clone();
                     byte[] old = msgLast.put(msg, now);
-                    if (old == null) { logTo(T_CAN, "رسالة " + msg + " (مجموعة " + id + ") بدايتها: " + hex(now, null)); continue; }
+                    if (old == null) continue;
+                    boolean learning = System.currentTimeMillis() < learnUntil;
                     StringBuilder ch = new StringBuilder();
                     for (int i = 0; i < now.length; i++) {
                         if (i < old.length && old[i] == now[i]) continue;
                         String k = msg + ":" + i;
+                        if (learning) { noisy.add(k); continue; }
+                        if (noisy.contains(k)) continue;
                         Integer n = byteChanges.get(k);
                         n = n == null ? 1 : n + 1;
                         byteChanges.put(k, n);
-                        if (n > 15) continue;
+                        if (n > 6) { noisy.add(k); continue; }
                         ch.append("  بايت").append(i).append(": ")
                           .append(i < old.length ? String.format("%02X", old[i] & 0xff) : "--")
                           .append("→").append(String.format("%02X", now[i] & 0xff));
                     }
-                    if (ch.length() > 0 && ++canLines < 1500) logTo(T_CAN, "◉ " + msg + ch);
+                    if (ch.length() > 0 && ++canLines < 1500) logTo(T_CAN, "◉ رسالة " + msg + ch);
                 }
             } catch (Throwable e) { logTo(T_CAN, "(ما قدرت أقرأ المجموعة " + id + ": " + e.getClass().getSimpleName() + ")"); }
         });
