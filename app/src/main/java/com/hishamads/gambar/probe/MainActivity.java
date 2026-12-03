@@ -257,6 +257,22 @@ public class MainActivity extends Activity {
 
         topicTitle = text("", 20, "#E8B85C");
         root.addView(topicTitle, root.getChildCount() - 1);
+
+        // لوحة الاختبار الموجّه: تقول لك وش تحرك بالضبط في كل خطوة.
+        guidePanel = new LinearLayout(this);
+        guidePanel.setOrientation(LinearLayout.HORIZONTAL);
+        guidePanel.setBackgroundColor(Color.parseColor("#1B2230"));
+        guidePanel.setPadding(24, 14, 24, 14);
+        guidePanel.setGravity(Gravity.CENTER_VERTICAL);
+        guidePanel.setVisibility(View.GONE);
+        guideText = text("", 24, "#F4F1EA");
+        guideText.setTypeface(Typeface.DEFAULT_BOLD);
+        guidePanel.addView(guideText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        guideNext = button("✓ سويتها، التالي", v -> guideStep(guideIdx + 1));
+        guidePanel.addView(guideNext);
+        guidePanel.addView(button("↺ أعد الخطوة", v -> guideStep(guideIdx)));
+        guidePanel.addView(button("⏹ إنهاء", v -> guideStep(GUIDE.length)));
+        root.addView(guidePanel, root.getChildCount() - 1);
         out = text("اختر فحصاً من صف التقارير، وكل زر يكتب تقريره وحده.", 17, "#F4F1EA");
         out.setTextIsSelectable(true);
         out.setTypeface(Typeface.MONOSPACE);
@@ -1075,7 +1091,12 @@ public class MainActivity extends Activity {
             canIface.getClass().getMethod("registerCallback", cl.loadClass(CAN_CB)).invoke(canIface, cb);
             learnUntil = System.currentTimeMillis() + 25000;
             logTo(T_CAN, "✓ اشتركت. ⏳ لا تحرك شيئاً 25 ثانية: أتعلّم القيم اللي تتغير من نفسها…");
-            bg.postDelayed(() -> logTo(T_CAN, "✅ جاهز. تجاهلت " + noisy.size() + " قيمة متغيرة من نفسها. ابدأ الآن: 📍 علامة ثم الحركة."), 25500);
+            ui.post(() -> { guidePanel.setVisibility(View.VISIBLE); guideText.setText("⏳ لا تحرك شيئاً 25 ثانية…"); guideNext.setVisibility(View.GONE); });
+            bg.postDelayed(() -> {
+                logTo(T_CAN, "✅ جاهز. تجاهلت " + noisy.size() + " قيمة متغيرة من نفسها.");
+                ui.post(() -> guideNext.setVisibility(View.VISIBLE));
+                guideStep(0);
+            }, 25500);
         } catch (Throwable e) {
             Throwable c = e.getCause() != null ? e.getCause() : e;
             logTo(T_CAN, "✗ ما قدرت أشترك في بيانات السيارة: " + c);
@@ -1087,6 +1108,61 @@ public class MainActivity extends Activity {
     private final Map<String, Integer> byteChanges = new HashMap<>();
     private int markNo;
     private boolean canTypeLogged;
+    private LinearLayout guidePanel;
+    private TextView guideText;
+    private Button guideNext;
+    private int guideIdx = -1;
+    private final Map<Integer, StringBuilder> stepChanges = new java.util.LinkedHashMap<>();
+    private static final String[] GUIDE = {
+            "شغّل إشارة اليمين",
+            "أطفِ إشارة اليمين",
+            "شغّل إشارة اليسار",
+            "أطفِ إشارة اليسار",
+            "شغّل الإشارتين معاً (زر الخطر ⚠)",
+            "أطفِ زر الخطر",
+            "دُس الفرامل واتركها مضغوطة",
+            "والفرامل مضغوطة: حط القير على N",
+            "حط القير على D",
+            "رجّع القير على P، وارفع رجلك عن الفرامل",
+            "شغّل الأنوار الأمامية",
+            "أطفِ الأنوار الأمامية",
+            "افتح باب السائق",
+            "سكّر باب السائق",
+            "نزّل نافذة السائق شوي",
+            "ارفع نافذة السائق",
+            "فك حزام الأمان",
+            "اربط حزام الأمان",
+            "شغّل تهوية مقعد السائق",
+            "أطفِ تهوية مقعد السائق",
+            "افتح فتحة السقف شوي",
+            "سكّر فتحة السقف",
+            "ارفع حرارة المكيف درجة واحدة",
+            "ارفع سرعة مروحة المكيف درجة",
+    };
+
+    private void guideStep(int i) {
+        guideIdx = i;
+        if (i >= GUIDE.length) {
+            ui.post(() -> guidePanel.setVisibility(View.GONE));
+            logTo(T_CAN, "");
+            logTo(T_CAN, "========== الخلاصة: وش تغيّر في كل خطوة ==========");
+            for (int k = 0; k < GUIDE.length; k++) {
+                StringBuilder c = stepChanges.get(k);
+                logTo(T_CAN, "خطوة " + (k + 1) + " (" + GUIDE[k] + "): " + (c == null ? "ما تغيّر شيء" : c.toString().trim()));
+            }
+            logTo(T_CAN, "انتهى الاختبار. صوّر الخلاصة وأرسلها.");
+            return;
+        }
+        stepChanges.remove(i);
+        String t = "الخطوة " + (i + 1) + " من " + GUIDE.length + ":  " + GUIDE[i];
+        ui.post(() -> {
+            guidePanel.setVisibility(View.VISIBLE);
+            guideText.setText(t + "\nسوّها، وانتظر 3 ثواني، ثم اضغط التالي");
+            guideNext.setText(i == GUIDE.length - 1 ? "✓ سويتها، أنهِ" : "✓ سويتها، التالي");
+        });
+        logTo(T_CAN, "");
+        logTo(T_CAN, "📍 " + t);
+    }
     // أول 25 ثانية: يتعلّم البايتات اللي تتغير من نفسها (عدّادات) بدون ما يكتب شيئاً، وبعدها يعرض التغييرات الحقيقية فقط.
     private long learnUntil;
     private final java.util.Set<String> noisy = new java.util.HashSet<>();
@@ -1145,7 +1221,14 @@ public class MainActivity extends Activity {
                           .append(i < old.length ? String.format("%02X", old[i] & 0xff) : "--")
                           .append("→").append(String.format("%02X", now[i] & 0xff));
                     }
-                    if (ch.length() > 0 && ++canLines < 1500) logTo(T_CAN, "◉ رسالة " + msg + ch);
+                    if (ch.length() > 0) {
+                        if (++canLines < 1500) logTo(T_CAN, "◉ رسالة " + msg + ch);
+                        if (guideIdx >= 0 && guideIdx < GUIDE.length) {
+                            StringBuilder sc = stepChanges.get(guideIdx);
+                            if (sc == null) { sc = new StringBuilder(); stepChanges.put(guideIdx, sc); }
+                            if (sc.length() < 300) sc.append(" | ").append(msg).append(ch);
+                        }
+                    }
                 }
             } catch (Throwable e) { logTo(T_CAN, "(ما قدرت أقرأ المجموعة " + id + ": " + e.getClass().getSimpleName() + ")"); }
         });
