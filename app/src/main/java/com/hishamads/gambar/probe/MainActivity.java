@@ -183,7 +183,7 @@ public class MainActivity extends Activity {
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
         row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
-        row.addView(button("أوقف الكاميرا", v -> stopCameras()));
+        row.addView(button("أوقف الكاميرا", v -> { stopCameras(); showTexture(false); }));
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.addView(row);
         root.addView(hs);
@@ -209,12 +209,15 @@ public class MainActivity extends Activity {
         root.addView(hs2);
 
         texture = new TextureView(this);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(960, 540);
+        texture.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(640, 360);
         tp.setMargins(0, 12, 0, 12);
         tp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(texture, tp);
 
-        out = text("جاري الفحص…", 17, "#F4F1EA");
+        out = text("جاري الفحص…", 16, "#F4F1EA");
+        out.setBackgroundColor(Color.parseColor("#141922"));
+        out.setPadding(20, 16, 20, 16);
         out.setTextIsSelectable(true);
         out.setTypeface(Typeface.MONOSPACE);
         ScrollView sv = new ScrollView(this);
@@ -573,13 +576,14 @@ public class MainActivity extends Activity {
 
     private void openCamera2(String id) {
         stopCameras();
+        showTexture(true);
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
             log("اسمح بالكاميرا ثم اضغط الزر مرة ثانية");
             return;
         }
         SurfaceTexture st = texture.getSurfaceTexture();
-        if (st == null) { log("مساحة العرض غير جاهزة، جرّب بعد ثانية"); return; }
+        if (st == null) { ui.postDelayed(() -> { if (texture.getSurfaceTexture() != null) openCamera2(id); else log("مساحة العرض غير جاهزة، اضغط الزر مرة ثانية"); }, 700); return; }
         try {
             CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
             cm.openCamera(id, new CameraDevice.StateCallback() {
@@ -609,14 +613,19 @@ public class MainActivity extends Activity {
 
     private void openLegacy(int idx) {
         stopCameras();
+        showTexture(true);
         SurfaceTexture st = texture.getSurfaceTexture();
-        if (st == null) { log("مساحة العرض غير جاهزة"); return; }
+        if (st == null) { ui.postDelayed(() -> { if (texture.getSurfaceTexture() != null) openLegacy(idx); else log("مساحة العرض غير جاهزة، اضغط الزر مرة ثانية"); }, 700); return; }
         try {
             legacyCam = android.hardware.Camera.open(idx);
             legacyCam.setPreviewTexture(st);
             legacyCam.startPreview();
             log("✓ الكاميرا القديمة " + idx + " تعرض الآن — هل تظهر صورة؟");
         } catch (Throwable e) { log("✗ الكاميرا القديمة " + idx + ": " + e); }
+    }
+
+    private void showTexture(boolean on) {
+        ui.post(() -> texture.setVisibility(on ? View.VISIBLE : View.GONE));
     }
 
     private void stopCameras() {
