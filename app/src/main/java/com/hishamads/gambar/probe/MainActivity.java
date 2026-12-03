@@ -1,6 +1,16 @@
 package com.hishamads.gambar.probe;
 
 import android.app.Activity;
+import android.graphics.ImageFormat;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Binder;
+import android.os.Parcel;
+import android.util.Size;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.util.HashMap;
+import java.util.Map;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
@@ -95,7 +105,10 @@ public class MainActivity extends Activity {
             "com.zhonghong.ac.IACControlInterface",
             "com.zhonghong.bluetooth.aidl.IBtCtrlInterface",
             "com.zhonghong.mediaaidl.radio.IRadioAidlInterface",
-            "com.zhonghong.mediaaidl.usbmusic.IUsbMusicAidlInterface"
+            "com.zhonghong.mediaaidl.usbmusic.IUsbMusicAidlInterface",
+            "com.autochips.avmplayer.IAvmService",
+            "com.autochips.avmplayer.IAvmServiceCallback",
+            "com.logic.common.aidl.ILogicInterface"
     };
     // label, action, package, class
     private static final String[][] BINDS = {
@@ -178,6 +191,8 @@ public class MainActivity extends Activity {
         row.setPadding(0, 16, 0, 16);
         row.addView(button("✕ إغلاق قمبر قمر", v -> finishAndRemoveTask()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
+        row.addView(button("◉ بيانات السيارة الحية", v -> startCanLive()));
+        row.addView(button("☀ إضاءة كاميرا 0", v -> bg.post(() -> cameraBrightness("0"))));
         row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
         row.addView(button("🎤 اختبر الميكروفون", v -> bg.post(this::micTest)));
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
@@ -910,6 +925,176 @@ public class MainActivity extends Activity {
             try { if (g != null) g.release(); } catch (Throwable ignored) { }
             try { if (r != null) { r.stop(); r.release(); } } catch (Throwable ignored) { }
         }
+    }
+
+    // ---------- Live car data (read only) ----------
+
+    private static final String CAN_CB = "com.zhonghong.cancommon.ICanDataCallback";
+    private Object canIface;
+    private Binder canCallback;
+    private final Map<Integer, Long> canLast = new HashMap<>();
+    private final Map<Integer, Integer> canCount = new HashMap<>();
+    private int canLines;
+
+    /** يشترك في تحديثات بيانات السيارة ويعرض كل قيمة تتغيّر. اشتراك وقراءة فقط، بدون أي أمر للسيارة. */
+    private void startCanLive() {
+        if (canIface != null) { log("بيانات السيارة الحية شغّالة أصلاً"); return; }
+        section("بيانات السيارة الحية");
+        log("حرّك أشياء في السيارة الآن: الإشارات، ناقل الحركة (P/R/N/D)، الأنوار، المكيف، افتح باب… وكل رقم يتغيّر يظهر هنا.");
+        Intent i = new Intent("com.zhonghong.intent.action.can").setPackage("com.zhonghong.can");
+        try {
+            boolean ok = bindService(i, new ServiceConnection() {
+                @Override public void onServiceConnected(ComponentName n, IBinder b) { bg.post(() -> setupCan(b)); }
+                @Override public void onServiceDisconnected(ComponentName n) { log("انقطع الاتصال ببيانات السيارة"); canIface = null; }
+            }, Context.BIND_AUTO_CREATE);
+            if (!ok) log("✗ رفضت خدمة بيانات السيارة الاتصال");
+        } catch (Throwable e) { log("✗ " + e); }
+    }
+
+    private void setupCan(IBinder b) {
+        try {
+            ClassLoader cl = createPackageContext("com.zhonghong.launcher", Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY).getClassLoader();
+            canIface = cl.loadClass("com.zhonghong.cancommon.ICanInterface$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+            canCallback = new Binder() {
+                @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+                    if (code == INTERFACE_TRANSACTION) { if (reply != null) reply.writeString(CAN_CB); return true; }
+                    if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+                        try { data.enforceInterface(CAN_CB); onCan(data.readInt()); } catch (Throwable ignored) { }
+                        if (reply != null) reply.writeNoException();
+                        return true;
+                    }
+                    try { return super.onTransact(code, data, reply, flags); } catch (Throwable e) { return false; }
+                }
+            };
+            Object cb = cl.loadClass(CAN_CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, canCallback);
+            canIface.getClass().getMethod("registerCallback", cl.loadClass(CAN_CB)).invoke(canIface, cb);
+            log("✓ اشتركت في بيانات السيارة الحية. انتظر التغيّرات…");
+            bg.postDelayed(this::canSummary, 20000);
+        } catch (Throwable e) {
+            Throwable c = e.getCause() != null ? e.getCause() : e;
+            log("✗ ما قدرت أشترك في بيانات السيارة: " + c);
+            canIface = null;
+        }
+    }
+
+    private void onCan(int id) {
+        long now = System.currentTimeMillis();
+        synchronized (canLast) {
+            Integer n = canCount.get(id);
+            canCount.put(id, n == null ? 1 : n + 1);
+            Long last = canLast.get(id);
+            if (last != null && now - last < 1500) return;
+            canLast.put(id, now);
+            if (++canLines > 400) return;
+        }
+        bg.post(() -> {
+            String v;
+            try {
+                Object ed = canIface.getClass().getMethod("getElementDataInfo", int.class).invoke(canIface, id);
+                v = describe(ed);
+            } catch (Throwable e) { v = "(ما قدرت أقرأ القيمة: " + e.getClass().getSimpleName() + ")"; }
+            log("◉ رقم " + id + " → " + v);
+        });
+    }
+
+    private void canSummary() {
+        if (canIface == null) return;
+        StringBuilder sb = new StringBuilder("ملخص: ");
+        synchronized (canLast) {
+            sb.append(canCount.size()).append(" نوع بيانات وصلت. ");
+            int k = 0;
+            for (Map.Entry<Integer, Integer> e : canCount.entrySet()) {
+                if (k++ > 40) { sb.append("…"); break; }
+                sb.append(e.getKey()).append("×").append(e.getValue()).append("  ");
+            }
+        }
+        log(sb.toString());
+        bg.postDelayed(this::canSummary, 30000);
+    }
+
+    private static String describe(Object o) {
+        if (o == null) return "فاضي";
+        StringBuilder sb = new StringBuilder();
+        Class<?> c = o.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    String vs;
+                    if (v != null && v.getClass().isArray()) {
+                        int len = java.lang.reflect.Array.getLength(v);
+                        StringBuilder a = new StringBuilder("[");
+                        for (int i = 0; i < Math.min(len, 24); i++) { if (i > 0) a.append(','); a.append(java.lang.reflect.Array.get(v, i)); }
+                        vs = a.append(len > 24 ? ",…]" : "]").toString();
+                    } else vs = String.valueOf(v);
+                    sb.append(f.getName()).append('=').append(vs).append("  ");
+                } catch (Throwable ignored) { }
+            }
+            c = c.getSuperclass();
+        }
+        String r = sb.toString().trim();
+        return r.length() > 400 ? r.substring(0, 400) + "…" : r;
+    }
+
+    // ---------- Camera brightness ----------
+
+    /** يقرأ عشر صور من الكاميرا ويحسب متوسط إضاءتها: 0 = أسود تماماً (لا إشارة). */
+    private void cameraBrightness(String id) {
+        stopCameras();
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            log("اسمح بالكاميرا أولاً"); return;
+        }
+        try {
+            CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
+            Size best = new Size(640, 480);
+            try {
+                Size[] sizes = cm.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(ImageFormat.YUV_420_888);
+                if (sizes != null && sizes.length > 0) {
+                    best = sizes[0];
+                    for (Size z : sizes) if (z.getWidth() * z.getHeight() < best.getWidth() * best.getHeight()) best = z;
+                }
+            } catch (Throwable ignored) { }
+            final ImageReader ir = ImageReader.newInstance(best.getWidth(), best.getHeight(), ImageFormat.YUV_420_888, 3);
+            final int[] frames = {0};
+            final long[] sum = {0};
+            ir.setOnImageAvailableListener(r -> {
+                Image img = r.acquireLatestImage();
+                if (img == null) return;
+                try {
+                    ByteBuffer y = img.getPlanes()[0].getBuffer();
+                    long s2 = 0; int n = 0;
+                    for (int i = 0; i < y.remaining(); i += 97) { s2 += (y.get(i) & 0xff); n++; }
+                    if (n > 0) sum[0] += s2 / n;
+                    frames[0]++;
+                } finally { img.close(); }
+                if (frames[0] == 10) {
+                    long avg = sum[0] / 10;
+                    log("☀ إضاءة الكاميرا " + id + ": " + avg + " من 255 " + (avg < 8 ? "(سوداء تماماً: الكاميرا ما ترسل صورة)" : avg < 40 ? "(مظلمة لكن فيها صورة)" : "(فيها صورة واضحة)"));
+                    stopCameras();
+                }
+            }, bg);
+            log("يقيس إضاءة الكاميرا " + id + " بدقة " + best.getWidth() + "×" + best.getHeight() + "…");
+            cm.openCamera(id, new CameraDevice.StateCallback() {
+                @Override public void onOpened(CameraDevice d) {
+                    openCam = d;
+                    try {
+                        final CaptureRequest.Builder rb = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                        rb.addTarget(ir.getSurface());
+                        d.createCaptureSession(Arrays.asList(ir.getSurface()), new CameraCaptureSession.StateCallback() {
+                            @Override public void onConfigured(CameraCaptureSession ss) {
+                                try { ss.setRepeatingRequest(rb.build(), null, bg); } catch (Throwable e) { log("✗ " + e); }
+                            }
+                            @Override public void onConfigureFailed(CameraCaptureSession ss) { log("✗ فشل إعداد الكاميرا " + id); }
+                        }, bg);
+                    } catch (Throwable e) { log("✗ " + e); }
+                }
+                @Override public void onDisconnected(CameraDevice d) { d.close(); }
+                @Override public void onError(CameraDevice d, int err) { log("✗ كاميرا " + id + " خطأ " + err); d.close(); }
+            }, bg);
+            bg.postDelayed(() -> { if (frames[0] == 0) { log("☀ الكاميرا " + id + ": ما وصلت ولا صورة خلال 6 ثواني (ما فيه إشارة)"); stopCameras(); } }, 6000);
+        } catch (Throwable e) { log("✗ " + e); }
     }
 
     // ---------- Steering-wheel keys ----------
