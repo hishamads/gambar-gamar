@@ -35,7 +35,14 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.AutomaticGainControl;
+import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -146,7 +153,7 @@ public class MainActivity extends Activity {
         setContentView(buildUi());
         registerReceiver(installResult, new IntentFilter(ACTION_INSTALL));
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1);
         }
         bg.post(this::runAll);
         logLaunch(getIntent());
@@ -172,6 +179,7 @@ public class MainActivity extends Activity {
         row.addView(button("✕ إغلاق قمبر قمر", v -> finishAndRemoveTask()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
         row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
+        row.addView(button("🎤 اختبر الميكروفون", v -> bg.post(this::micTest)));
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
         row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
@@ -268,6 +276,7 @@ public class MainActivity extends Activity {
         safe("بحث شامل: HUD والإشارات والكاميرات", this::scanClasses);
         safe("الاتصال بخدمات السيارة", this::binds);
         safe("البلوتوث", this::bluetooth);
+        safe("الميكروفون", this::micInfo);
         safe("الكاميرات", this::cameras);
         safe("التقسيم وتعدد النوافذ", this::multiWindow);
         section("أزرار الدركسون");
@@ -395,8 +404,8 @@ public class MainActivity extends Activity {
     /** Lists class names inside the car-maker packages that look like HUD, turn signals, lights or cameras, with their methods. */
     @SuppressWarnings("deprecation")
     private void scanClasses() {
-        java.util.regex.Pattern names = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|signal|light|lamp|avm|panoram|360|camera)");
-        java.util.regex.Pattern deep = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|avm|panoram)");
+        java.util.regex.Pattern names = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|signal|light|lamp|avm|panoram|360|camera|mic|echo|gain|voice)");
+        java.util.regex.Pattern deep = java.util.regex.Pattern.compile("(?i)(hud|headup|turn|avm|panoram|mic|gain)");
         int deepShown = 0;
         for (String pkg : vendorPackages) {
             String lp = pkg.toLowerCase(Locale.ROOT);
@@ -729,6 +738,75 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { unregisterReceiver(installResult); } catch (Throwable ignored) { }
         super.onDestroy();
+    }
+
+    // ---------- Microphone ----------
+
+    private void micInfo() {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        log("الميكروفون مكتوم: " + (am.isMicrophoneMute() ? "نعم" : "لا") + " | وضع الصوت: " + am.getMode());
+        if (Build.VERSION.SDK_INT >= 23) {
+            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                String addr = Build.VERSION.SDK_INT >= 28 ? d.getAddress() : "";
+                log("• مدخل صوت: نوع " + d.getType() + " — " + d.getProductName() + (addr.isEmpty() ? "" : " (" + addr + ")"));
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                for (android.media.MicrophoneInfo m : am.getMicrophones()) {
+                    log("• ميكروفون: " + m.getDescription() + " | مكانه " + m.getLocation() + " | الحساسية " + m.getSensitivity() + " dB | الاتجاه " + m.getDirectionality());
+                }
+            } catch (Throwable e) { log("معلومات الميكروفونات: " + e.getClass().getSimpleName()); }
+        }
+        log("تقوية الصوت التلقائية (AGC): " + (AutomaticGainControl.isAvailable() ? "متاحة" : "غير متاحة"));
+        log("إزالة الضوضاء: " + (NoiseSuppressor.isAvailable() ? "متاحة" : "غير متاحة"));
+        log("إلغاء الصدى: " + (AcousticEchoCanceler.isAvailable() ? "متاح" : "غير متاح"));
+        log("اضغط «🎤 اختبر الميكروفون» وتكلّم بصوت عادي لمدة 12 ثانية، فيقيس قوة الصوت بكل طريقة تسجيل.");
+    }
+
+    private void micTest() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ui.post(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 2));
+            log("اسمح بالميكروفون ثم اضغط الزر مرة ثانية");
+            return;
+        }
+        section("اختبار الميكروفون — تكلّم الآن");
+        int[] sources = {MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.CAMCORDER, 9 /* UNPROCESSED */};
+        String[] names = {"عادي", "التعرّف على الكلام", "المكالمات", "الفيديو", "خام بدون معالجة"};
+        for (int i = 0; i < sources.length; i++) {
+            measure(sources[i], names[i], false);
+        }
+        measure(MediaRecorder.AudioSource.VOICE_RECOGNITION, "التعرّف على الكلام + تقوية تلقائية AGC", true);
+        log("كلما كان الرقم أقرب للصفر كان الصوت أعلى. الفرق بين الطرق يبيّن وش نقدر نتحكم فيه من التطبيق.");
+    }
+
+    private void measure(int source, String name, boolean agc) {
+        int rate = 16000;
+        int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioRecord r = null;
+        AutomaticGainControl g = null;
+        try {
+            r = new AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, rate) * 2);
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) { log("✗ " + name + ": غير متاح"); return; }
+            if (agc && AutomaticGainControl.isAvailable()) { g = AutomaticGainControl.create(r.getAudioSessionId()); if (g != null) g.setEnabled(true); }
+            short[] buf = new short[rate / 10];
+            r.startRecording();
+            long end = System.currentTimeMillis() + 2000;
+            double sum = 0; long n = 0; int peak = 0;
+            while (System.currentTimeMillis() < end) {
+                int k = r.read(buf, 0, buf.length);
+                for (int j = 0; j < k; j++) { int v = Math.abs(buf[j]); if (v > peak) peak = v; sum += (double) buf[j] * buf[j]; n++; }
+            }
+            double rms = n > 0 ? Math.sqrt(sum / n) : 0;
+            String db = rms > 0 ? String.format(Locale.US, "%.1f", 20 * Math.log10(rms / 32768.0)) : "صمت تام";
+            String pk = peak > 0 ? String.format(Locale.US, "%.1f", 20 * Math.log10(peak / 32768.0)) : "—";
+            log("• " + name + ": المتوسط " + db + " dB | الأعلى " + pk + " dB");
+        } catch (Throwable e) {
+            log("✗ " + name + ": " + e.getClass().getSimpleName());
+        } finally {
+            try { if (g != null) g.release(); } catch (Throwable ignored) { }
+            try { if (r != null) { r.stop(); r.release(); } } catch (Throwable ignored) { }
+        }
     }
 
     // ---------- Steering-wheel keys ----------
