@@ -199,6 +199,7 @@ public class MainActivity extends Activity {
         row.setPadding(0, 16, 0, 16);
         row.addView(button("✕ إغلاق قمبر قمر", v -> quitFully()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
+        row.addView(button("📍 علامة", v -> mark()));
         row.addView(button("انسخ التقرير", v -> copyReport()));
         row.addView(button("📱 افتح التقرير في الجوال", v -> bg.post(this::serveReport)));
         row.addView(button("أرسل التقرير", v -> shareReport()));
@@ -1072,31 +1073,67 @@ public class MainActivity extends Activity {
         }
     }
 
+    private final Map<Integer, byte[]> msgLast = new HashMap<>();
+    private final Map<String, Integer> byteChanges = new HashMap<>();
+    private int markNo;
+
+    /** يضيف علامة مرقّمة في التقرير: اضغطها قبل كل حركة (إشارة، قير، باب) عشان نعرف أي تغيير يخص أي حركة. */
+    private void mark() {
+        markNo++;
+        String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+        logTo(T_CAN, "");
+        logTo(T_CAN, "📍📍 علامة " + markNo + "  (" + t + ")  ← اكتب لي وش سويت بعدها");
+        Toast.makeText(this, "علامة " + markNo, Toast.LENGTH_SHORT).show();
+    }
+
+    // يعرض البايتات اللي تغيّرت فقط في كل رسالة. البايت اللي يتغيّر باستمرار (عدّاد) يتجاهله بعد 15 تغيير.
     private void onCan(int id) {
-        long now = System.currentTimeMillis();
-        synchronized (canLast) {
-            Integer n = canCount.get(id);
-            canCount.put(id, n == null ? 1 : n + 1);
-            Long last = canLast.get(id);
-            if (last != null && now - last < 1500) return;
-            canLast.put(id, now);
-            if (++canLines > 400) return;
-        }
         bg.post(() -> {
-            String v;
             try {
                 Object ed = canIface.getClass().getMethod("getElementDataInfo", int.class).invoke(canIface, id);
-                v = describe(ed);
-            } catch (Throwable e) { v = "(ما قدرت أقرأ القيمة: " + e.getClass().getSimpleName() + ")"; }
-            logTo(T_CAN, "◉ رقم " + id + " → " + v);
+                if (ed == null) return;
+                Field fd = null;
+                for (Class<?> c = ed.getClass(); c != null && fd == null; c = c.getSuperclass())
+                    try { fd = c.getDeclaredField("mSourceDatas"); } catch (NoSuchFieldException ignored) { }
+                if (fd == null) { logTo(T_CAN, "مجموعة " + id + " → " + describe(ed)); return; }
+                fd.setAccessible(true);
+                Object m = fd.get(ed);
+                if (!(m instanceof Map)) return;
+                for (Map.Entry<?, ?> e : ((Map<?, ?>) m).entrySet()) {
+                    if (!(e.getValue() instanceof byte[])) continue;
+                    int msg = ((Number) e.getKey()).intValue();
+                    byte[] now = ((byte[]) e.getValue()).clone();
+                    byte[] old = msgLast.put(msg, now);
+                    if (old == null) { logTo(T_CAN, "رسالة " + msg + " (مجموعة " + id + ") بدايتها: " + hex(now, null)); continue; }
+                    StringBuilder ch = new StringBuilder();
+                    for (int i = 0; i < now.length; i++) {
+                        if (i < old.length && old[i] == now[i]) continue;
+                        String k = msg + ":" + i;
+                        Integer n = byteChanges.get(k);
+                        n = n == null ? 1 : n + 1;
+                        byteChanges.put(k, n);
+                        if (n > 15) continue;
+                        ch.append("  بايت").append(i).append(": ")
+                          .append(i < old.length ? String.format("%02X", old[i] & 0xff) : "--")
+                          .append("→").append(String.format("%02X", now[i] & 0xff));
+                    }
+                    if (ch.length() > 0 && ++canLines < 1500) logTo(T_CAN, "◉ " + msg + ch);
+                }
+            } catch (Throwable e) { logTo(T_CAN, "(ما قدرت أقرأ المجموعة " + id + ": " + e.getClass().getSimpleName() + ")"); }
         });
+    }
+
+    private static String hex(byte[] b, byte[] unused) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02X ", x & 0xff));
+        return sb.toString().trim();
     }
 
     private void canSummary() {
         if (canIface == null) return;
         StringBuilder sb = new StringBuilder("ملخص: ");
         synchronized (canLast) {
-            sb.append(canCount.size()).append(" نوع بيانات وصلت. ");
+            sb.append(msgLast.size()).append(" رسالة. ");
             int k = 0;
             for (Map.Entry<Integer, Integer> e : canCount.entrySet()) {
                 if (k++ > 40) { sb.append("…"); break; }
