@@ -197,7 +197,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, 16, 0, 16);
-        row.addView(button("✕ إغلاق قمبر قمر", v -> finishAndRemoveTask()));
+        row.addView(button("✕ إغلاق قمبر قمر", v -> quitFully()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
         row.addView(button("📱 افتح التقرير في الجوال", v -> bg.post(this::serveReport)));
@@ -218,7 +218,6 @@ public class MainActivity extends Activity {
         tr.addView(topicButton("الاتصال بالخدمات", this::binds));
         tr.addView(topicButton(T_CAN, null));
         tr.addView(topicButton("الكاميرات", this::cameras));
-        tr.addView(topicButton("☀ إضاءة كاميرا 0", () -> cameraBrightness("0")));
         tr.addView(topicButton("🎤 الميكروفون", () -> { micInfo(); micTest(); }));
         tr.addView(topicButton("البلوتوث", this::bluetooth));
         tr.addView(topicButton("التقسيم وAutokit", this::multiWindow));
@@ -644,7 +643,7 @@ public class MainActivity extends Activity {
             camButtons.removeAllViews();
             for (int k = 0; k < labels.size(); k++) {
                 final Runnable r = actions.get(k);
-                camButtons.addView(button(labels.get(k), v -> r.run()));
+                if (CAMERA_OPEN_ALLOWED) camButtons.addView(button(labels.get(k), v -> r.run()));
             }
         });
         log("جرّب كل زر كاميرا، وصوّر الشاشة إذا ظهرت الصورة (أمامية، خلفية، يمين، يسار، أو 360).");
@@ -674,6 +673,7 @@ public class MainActivity extends Activity {
     }
 
     private void openCamera2(String id) {
+        if (!CAMERA_OPEN_ALLOWED) { log("فتح الكاميرا موقوف للسلامة"); return; }
         stopCameras();
         showTexture();
         showTexture(true);
@@ -712,6 +712,7 @@ public class MainActivity extends Activity {
     }
 
     private void openLegacy(int idx) {
+        if (!CAMERA_OPEN_ALLOWED) { log("فتح الكاميرا موقوف للسلامة"); return; }
         stopCameras();
         showTexture();
         showTexture(true);
@@ -732,6 +733,17 @@ public class MainActivity extends Activity {
     private void showTexture() {
         if (texture.getVisibility() != View.VISIBLE) texture.setVisibility(View.VISIBLE);
     }
+
+    /** يقفل التطبيق بالكامل: يحرر الكاميرا ويوقف كل شيء وينهي العملية، فما يبقى شيء ماسك أجهزة السيارة. */
+    private void quitFully() {
+        stopCameras();
+        try { if (reportServer != null) reportServer.close(); } catch (Throwable ignored) { }
+        finishAndRemoveTask();
+        ui.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+    }
+
+    // فتح الكاميرا مباشرة موقوف للسلامة: كاميرا 0 ما ترسل صورة، وبقاؤها مفتوحة عند R علّق شاشة السيارة.
+    private static final boolean CAMERA_OPEN_ALLOWED = false;
 
     private void stopCameras() {
         try { if (openCam != null) openCam.close(); } catch (Throwable ignored) { }
@@ -937,6 +949,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { if (reportServer != null) reportServer.close(); } catch (Throwable ignored) { }
         try { unregisterReceiver(installResult); } catch (Throwable ignored) { }
+        stopCameras();
         super.onDestroy();
     }
 
@@ -1125,6 +1138,10 @@ public class MainActivity extends Activity {
     /** يقرأ عشر صور من الكاميرا ويحسب متوسط إضاءتها: 0 = أسود تماماً (لا إشارة). */
     private void cameraBrightness(String id) {
         stopCameras();
+        if (!CAMERA_OPEN_ALLOWED) {
+            log("فحص الكاميرا موقوف للسلامة. النتيجة السابقة: كاميرا 0 ما ترسل صورة، والخطوة الجاية كاميرا 360 عن طريق خدمة السيارة.");
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             log("اسمح بالكاميرا أولاً"); return;
         }
@@ -1236,6 +1253,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        stopCameras();
         stopCameras();
         FloatingButtonService.send(this, FloatingButtonService.ACTION_SHOW);
     }
