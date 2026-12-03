@@ -71,6 +71,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -118,7 +119,14 @@ public class MainActivity extends Activity {
             {"الخدمة العامة", null, "com.zhonghong.logic", "com.zhonghong.logic.service.LogicService"}
     };
 
-    private final StringBuilder report = new StringBuilder();
+    // كل زر له تقريره الخاص: الشاشة تعرض تقرير آخر زر ضُغط فقط، والنسخ والإرسال وصفحة الجوال تأخذ نفس التقرير.
+    private static final String T_CAN = "بيانات السيارة الحية";
+    private static final String T_KEYS = "أزرار الدركسون";
+    private final Map<String, StringBuilder> topics = new java.util.LinkedHashMap<>();
+    private final Map<String, Button> topicButtons = new HashMap<>();
+    private volatile String cur = "البداية";
+    private volatile String shown = "البداية";
+    private TextView topicTitle;
     private final List<String> vendorPackages = new ArrayList<>();
     private TextView out;
     private LinearLayout camButtons;
@@ -168,7 +176,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1);
         }
-        bg.post(this::runAll);
+        show("البداية");
         logLaunch(getIntent());
     }
 
@@ -191,12 +199,6 @@ public class MainActivity extends Activity {
         row.setPadding(0, 16, 0, 16);
         row.addView(button("✕ إغلاق قمبر قمر", v -> finishAndRemoveTask()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
-        row.addView(button("◉ بيانات السيارة الحية", v -> startCanLive()));
-        row.addView(button("☀ إضاءة كاميرا 0", v -> bg.post(() -> cameraBrightness("0"))));
-        row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
-        row.addView(button("🎤 اختبر الميكروفون", v -> bg.post(this::micTest)));
-        row.addView(button("افتح Autokit", v -> openAutokit(false)));
-        row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
         row.addView(button("📱 افتح التقرير في الجوال", v -> bg.post(this::serveReport)));
         row.addView(button("أرسل التقرير", v -> shareReport()));
@@ -204,6 +206,27 @@ public class MainActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.addView(row);
         root.addView(hs);
+
+        // صف التقارير: كل زر يكتب تقريره وحده، للانتقال خطوة خطوة.
+        LinearLayout tr = new LinearLayout(this);
+        tr.setOrientation(LinearLayout.HORIZONTAL);
+        tr.setPadding(0, 0, 0, 12);
+        tr.addView(topicButton("الجهاز", this::device));
+        tr.addView(topicButton("التطبيقات والخدمات", this::packages));
+        tr.addView(topicButton("دوال خدمات السيارة", () -> { needVendors(); vendorClasses(); }));
+        tr.addView(topicButton("بحث شامل", () -> { needVendors(); scanClasses(); }));
+        tr.addView(topicButton("الاتصال بالخدمات", this::binds));
+        tr.addView(topicButton(T_CAN, null));
+        tr.addView(topicButton("الكاميرات", this::cameras));
+        tr.addView(topicButton("☀ إضاءة كاميرا 0", () -> cameraBrightness("0")));
+        tr.addView(topicButton("🎤 الميكروفون", () -> { micInfo(); micTest(); }));
+        tr.addView(topicButton("البلوتوث", this::bluetooth));
+        tr.addView(topicButton("التقسيم وAutokit", this::multiWindow));
+        tr.addView(topicButton(T_KEYS, () -> log("اضغط الآن أي زر في الدركسون (الصوت، التالي، السابق، رفع وخفض الصوت، المكالمة) وراح يظهر رقمه هنا.")));
+        tr.addView(topicButton("الفحص الكامل", this::runAll));
+        HorizontalScrollView hs3 = new HorizontalScrollView(this);
+        hs3.addView(tr);
+        root.addView(hs3);
 
         settingsPanel = new LinearLayout(this);
         settingsPanel.setOrientation(LinearLayout.VERTICAL);
@@ -231,7 +254,9 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        out = text("جاري الفحص…", 17, "#F4F1EA");
+        topicTitle = text("", 20, "#E8B85C");
+        root.addView(topicTitle, root.getChildCount() - 1);
+        out = text("اختر فحصاً من صف التقارير، وكل زر يكتب تقريره وحده.", 17, "#F4F1EA");
         out.setTextIsSelectable(true);
         out.setTypeface(Typeface.MONOSPACE);
         ScrollView sv = new ScrollView(this);
@@ -272,19 +297,68 @@ public class MainActivity extends Activity {
 
     private volatile boolean uiPending;
 
-    // The screen is refreshed at most every 400 ms: refreshing it on every line froze the app on long reports.
-    private void log(String s) {
-        synchronized (report) {
-            report.append(s).append('\n');
+    private Button topicButton(String name, Step step) {
+        Button btn = button(name, v -> {
+            if (T_CAN.equals(name)) { startCanLive(); return; }
+            if ("التقسيم وAutokit".equals(name)) {
+                begin(name);
+                bg.post(() -> { try { step.run(); } catch (Throwable e) { log("خطأ: " + e); } ui.post(() -> openAutokit(true)); });
+                return;
+            }
+            bg.post(() -> {
+                begin(name);
+                try { step.run(); } catch (Throwable e) { log("خطأ: " + e); }
+            });
+        });
+        topicButtons.put(name, btn);
+        return btn;
+    }
+
+    /** يبدأ تقريراً جديداً لهذا الزر: يمسح تقريره السابق ويعرضه وحده. */
+    private void begin(String topic) {
+        synchronized (topics) { topics.put(topic, new StringBuilder()); }
+        cur = topic;
+        show(topic);
+        log("قمبر قمر — تقرير: " + topic + "   (النسخة " + versionCode() + ")");
+    }
+
+    /** يعرض تقرير زر بدون مسحه. */
+    private void show(String topic) {
+        shown = topic;
+        ui.post(() -> {
+            topicTitle.setText("التقرير المعروض: " + topic);
+            for (Map.Entry<String, Button> e : topicButtons.entrySet())
+                e.getValue().setTextColor(e.getKey().equals(topic) ? Color.parseColor("#E8B85C") : Color.BLACK);
+        });
+        refresh(0);
+    }
+
+    private String shownText() {
+        synchronized (topics) {
+            StringBuilder sb = topics.get(shown);
+            return sb == null ? "" : sb.toString();
         }
-        if (uiPending) return;
+    }
+
+    private void log(String s) { logTo(cur, s); }
+
+    // The screen is refreshed at most every 400 ms: refreshing it on every line froze the app on long reports.
+    private void logTo(String topic, String s) {
+        synchronized (topics) {
+            StringBuilder sb = topics.get(topic);
+            if (sb == null) { sb = new StringBuilder(); topics.put(topic, sb); }
+            sb.append(s).append('\n');
+        }
+        if (topic.equals(shown)) refresh(400);
+    }
+
+    private void refresh(long delay) {
+        if (uiPending && delay > 0) return;
         uiPending = true;
         ui.postDelayed(() -> {
             uiPending = false;
-            String text;
-            synchronized (report) { text = report.toString(); }
-            out.setText(text);
-        }, 400);
+            out.setText(shownText());
+        }, delay);
     }
 
     private void section(String s) {
@@ -292,14 +366,18 @@ public class MainActivity extends Activity {
         log("===== " + s + " =====");
     }
 
+    /** بعض الفحوص تحتاج قائمة تطبيقات السيارة: تُجمع بصمت لو ما انجمعت. */
+    private void needVendors() throws Exception {
+        if (!vendorPackages.isEmpty()) return;
+        String keep = cur;
+        cur = "_";
+        try { packages(); } finally { cur = keep; }
+    }
+
     // ---------- Probe ----------
 
     private void runAll() {
-        synchronized (report) {
-            report.setLength(0);
-        }
         vendorPackages.clear();
-        log("قمبر قمر — تقرير الفحص 0.1");
         safe("الجهاز والشاشة", this::device);
         safe("التطبيقات والخدمات", this::packages);
         safe("دوال خدمات السيارة", this::vendorClasses);
@@ -309,9 +387,8 @@ public class MainActivity extends Activity {
         safe("الميكروفون", this::micInfo);
         safe("الكاميرات", this::cameras);
         safe("التقسيم وتعدد النوافذ", this::multiWindow);
-        section("أزرار الدركسون");
-        log("اضغط الآن أي زر في الدركسون (الصوت، التالي، السابق، رفع وخفض الصوت، المكالمة) وراح يظهر رقمه هنا.");
-        bg.postDelayed(this::save, 6000);
+        log("");
+        log("لأزرار الدركسون اضغط زر «أزرار الدركسون».");
     }
 
     private interface Step { void run() throws Exception; }
@@ -336,6 +413,7 @@ public class MainActivity extends Activity {
     }
 
     private void packages() throws Exception {
+        vendorPackages.clear();
         PackageManager pm = getPackageManager();
         List<PackageInfo> all = pm.getInstalledPackages(0);
         log("عدد التطبيقات: " + all.size());
@@ -682,7 +760,7 @@ public class MainActivity extends Activity {
                             byte[] skip = new byte[2048];
                             in.read(skip);
                             String text;
-                            synchronized (report) { text = report.toString(); }
+                            text = shownText();
                             String esc = text.replace("&", "&amp;").replace("<", "&lt;");
                             String html = "<!doctype html><html dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>تقرير قمبر قمر</title></head>"
                                     + "<body style='font-family:-apple-system;margin:12px'><button onclick=\"navigator.clipboard.writeText(document.getElementById('r').innerText).then(function(){this.textContent='✓ انتسخ'}.bind(this))\" style='width:100%;height:56px;font-size:18px'>انسخ التقرير كاملاً</button>"
@@ -699,8 +777,15 @@ public class MainActivity extends Activity {
                 t.start();
             }
             final String url = "http://" + ip + ":8765";
+            StringBuilder all = new StringBuilder();
+            try {
+                for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()))
+                    for (java.net.InetAddress ad : java.util.Collections.list(ni.getInetAddresses()))
+                        if (ad instanceof java.net.Inet4Address && !ad.isLoopbackAddress()) all.append(ni.getName()).append(": ").append(ad.getHostAddress()).append("  ");
+            } catch (Throwable ignored) { }
+            log("عناوين شبكة السيارة: " + all);
             log("");
-            log("✓ افتح هذا الرابط في سفاري على الآيفون (وهو متصل بنفس الهوتسبوت): " + url);
+            log("✓ صفحة الجوال تعرض التقرير المعروض حالياً. افتح هذا الرابط في سفاري على الآيفون (وهو متصل بنفس الهوتسبوت): " + url);
             ui.post(() -> {
                 TextView big = text(url, 34, "#E8B85C");
                 big.setTextIsSelectable(true);
@@ -732,26 +817,23 @@ public class MainActivity extends Activity {
 
     private void shareReport() {
         String text;
-        synchronized (report) { text = report.toString(); }
+        text = shownText();
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "تقرير فحص قمبر قمر");
         try { startActivity(Intent.createChooser(i, "أرسل التقرير عبر")); } catch (Throwable e) { log("ما فيه تطبيق للمشاركة على الشاشة: " + e.getClass().getSimpleName()); }
     }
 
     private void copyReport() {
         ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        synchronized (report) {
-            cb.setPrimaryClip(ClipData.newPlainText("gambar-report", report.toString()));
-        }
-        log("نسخت التقرير");
+        cb.setPrimaryClip(ClipData.newPlainText("gambar-report", shownText()));
+        setUpd("نسخت تقرير: " + shown);
+        Toast.makeText(this, "نسخت تقرير: " + shown, Toast.LENGTH_SHORT).show();
     }
 
     private void save() {
         try {
             File f = new File(getExternalFilesDir(null), "gambar-report.txt");
             try (FileOutputStream o = new FileOutputStream(f)) {
-                synchronized (report) {
-                    o.write(report.toString().getBytes(StandardCharsets.UTF_8));
-                }
+                o.write(shownText().getBytes(StandardCharsets.UTF_8));
             }
             log("");
             log("حُفظ التقرير في: " + f.getAbsolutePath());
@@ -938,17 +1020,17 @@ public class MainActivity extends Activity {
 
     /** يشترك في تحديثات بيانات السيارة ويعرض كل قيمة تتغيّر. اشتراك وقراءة فقط، بدون أي أمر للسيارة. */
     private void startCanLive() {
-        if (canIface != null) { log("بيانات السيارة الحية شغّالة أصلاً"); return; }
-        section("بيانات السيارة الحية");
-        log("حرّك أشياء في السيارة الآن: الإشارات، ناقل الحركة (P/R/N/D)، الأنوار، المكيف، افتح باب… وكل رقم يتغيّر يظهر هنا.");
+        if (canIface != null) { show(T_CAN); return; }
+        begin(T_CAN);
+        logTo(T_CAN, "حرّك أشياء في السيارة الآن: الإشارات، ناقل الحركة (P/R/N/D)، الأنوار، المكيف، افتح باب… وكل رقم يتغيّر يظهر هنا.");
         Intent i = new Intent("com.zhonghong.intent.action.can").setPackage("com.zhonghong.can");
         try {
             boolean ok = bindService(i, new ServiceConnection() {
                 @Override public void onServiceConnected(ComponentName n, IBinder b) { bg.post(() -> setupCan(b)); }
-                @Override public void onServiceDisconnected(ComponentName n) { log("انقطع الاتصال ببيانات السيارة"); canIface = null; }
+                @Override public void onServiceDisconnected(ComponentName n) { logTo(T_CAN, "انقطع الاتصال ببيانات السيارة"); canIface = null; }
             }, Context.BIND_AUTO_CREATE);
-            if (!ok) log("✗ رفضت خدمة بيانات السيارة الاتصال");
-        } catch (Throwable e) { log("✗ " + e); }
+            if (!ok) logTo(T_CAN, "✗ رفضت خدمة بيانات السيارة الاتصال");
+        } catch (Throwable e) { logTo(T_CAN, "✗ " + e); }
     }
 
     private void setupCan(IBinder b) {
@@ -968,11 +1050,11 @@ public class MainActivity extends Activity {
             };
             Object cb = cl.loadClass(CAN_CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, canCallback);
             canIface.getClass().getMethod("registerCallback", cl.loadClass(CAN_CB)).invoke(canIface, cb);
-            log("✓ اشتركت في بيانات السيارة الحية. انتظر التغيّرات…");
+            logTo(T_CAN, "✓ اشتركت في بيانات السيارة الحية. انتظر التغيّرات…");
             bg.postDelayed(this::canSummary, 20000);
         } catch (Throwable e) {
             Throwable c = e.getCause() != null ? e.getCause() : e;
-            log("✗ ما قدرت أشترك في بيانات السيارة: " + c);
+            logTo(T_CAN, "✗ ما قدرت أشترك في بيانات السيارة: " + c);
             canIface = null;
         }
     }
@@ -993,7 +1075,7 @@ public class MainActivity extends Activity {
                 Object ed = canIface.getClass().getMethod("getElementDataInfo", int.class).invoke(canIface, id);
                 v = describe(ed);
             } catch (Throwable e) { v = "(ما قدرت أقرأ القيمة: " + e.getClass().getSimpleName() + ")"; }
-            log("◉ رقم " + id + " → " + v);
+            logTo(T_CAN, "◉ رقم " + id + " → " + v);
         });
     }
 
@@ -1008,7 +1090,7 @@ public class MainActivity extends Activity {
                 sb.append(e.getKey()).append("×").append(e.getValue()).append("  ");
             }
         }
-        log(sb.toString());
+        logTo(T_CAN, sb.toString());
         bg.postDelayed(this::canSummary, 30000);
     }
 
@@ -1102,9 +1184,9 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            log("زر: " + KeyEvent.keyCodeToString(e.getKeyCode()) + " (" + e.getKeyCode() + ") مصدر=" + e.getSource() + " جهاز=" + e.getDeviceId());
+            logTo(T_KEYS, "زر: " + KeyEvent.keyCodeToString(e.getKeyCode()) + " (" + e.getKeyCode() + ") مصدر=" + e.getSource() + " جهاز=" + e.getDeviceId());
         } else if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 1) {
-            log("    ضغط مطوّل: " + KeyEvent.keyCodeToString(e.getKeyCode()));
+            logTo(T_KEYS, "    ضغط مطوّل: " + KeyEvent.keyCodeToString(e.getKeyCode()));
         }
         return super.dispatchKeyEvent(e);
     }
@@ -1117,7 +1199,7 @@ public class MainActivity extends Activity {
 
     private void logLaunch(Intent i) {
         if (i == null || i.getAction() == null || Intent.ACTION_MAIN.equals(i.getAction())) return;
-        log("✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
+        logTo(T_KEYS, "✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
     }
 
     // ---------- Floating button ----------
