@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     private LinearLayout settingsPanel;
     private TextView updStatus;
     private boolean updating;
+    private Button floatBtn;
 
     private static final String RELEASES = "https://api.github.com/repos/hishamads/gambar-gamar/releases/latest";
     private static final String ACTION_INSTALL = "com.hishamads.gambar.probe.INSTALL_RESULT";
@@ -168,6 +169,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, 16, 0, 16);
+        row.addView(button("✕ إغلاق قمبر قمر", v -> finishAndRemoveTask()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
         row.addView(button("أعد الفحص", v -> bg.post(this::runAll)));
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
@@ -186,6 +188,8 @@ public class MainActivity extends Activity {
         settingsPanel.addView(text("الإعدادات", 24, "#E8B85C"));
         settingsPanel.addView(text("النسخة الحالية: " + versionName() + " (رقم " + versionCode() + ")", 18, "#F4F1EA"));
         settingsPanel.addView(button("⟳  تحديث التطبيق", v -> { if (!updating) bg.post(this::checkUpdate); }));
+        floatBtn = button(floatLabel(), v -> toggleFloat());
+        settingsPanel.addView(floatBtn);
         updStatus = text("", 18, "#A7A39A");
         settingsPanel.addView(updStatus);
         root.addView(settingsPanel);
@@ -750,9 +754,41 @@ public class MainActivity extends Activity {
         log("✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
     }
 
+    // ---------- Floating button ----------
+
+    private String floatLabel() {
+        boolean on = FloatingButtonService.isEnabled(this) && FloatingButtonService.canShow(this);
+        return on ? "◉ الزر العائم فوق واجهة السيارة: شغّال" : "○ الزر العائم فوق واجهة السيارة: طافي";
+    }
+
+    private void toggleFloat() {
+        boolean on = FloatingButtonService.isEnabled(this) && FloatingButtonService.canShow(this);
+        if (on) {
+            FloatingButtonService.setEnabled(this, false);
+            stopService(new Intent(this, FloatingButtonService.class));
+        } else {
+            FloatingButtonService.setEnabled(this, true);
+            if (!FloatingButtonService.canShow(this)) {
+                setUpd("اسمح لقمبر قمر بالظهور فوق التطبيقات الأخرى، ثم ارجع");
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Throwable e) { setUpd("ما لقيت صفحة الإذن في هذه الشاشة: " + e.getClass().getSimpleName()); }
+            }
+        }
+        floatBtn.setText(floatLabel());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (floatBtn != null) floatBtn.setText(floatLabel());
+        FloatingButtonService.send(this, FloatingButtonService.ACTION_HIDE);
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
         stopCameras();
+        FloatingButtonService.send(this, FloatingButtonService.ACTION_SHOW);
     }
 }
