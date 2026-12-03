@@ -1112,6 +1112,7 @@ public class MainActivity extends Activity {
     private TextView guideText;
     private Button guideNext;
     private int guideIdx = -1;
+    private final Map<String, Integer> seenInStep = new HashMap<>();
     private final Map<Integer, StringBuilder> stepChanges = new java.util.LinkedHashMap<>();
     private static final String[] GUIDE = {
             "شغّل إشارة اليمين",
@@ -1148,7 +1149,9 @@ public class MainActivity extends Activity {
             logTo(T_CAN, "========== الخلاصة: وش تغيّر في كل خطوة ==========");
             for (int k = 0; k < GUIDE.length; k++) {
                 StringBuilder c = stepChanges.get(k);
-                logTo(T_CAN, "خطوة " + (k + 1) + " (" + GUIDE[k] + "): " + (c == null ? "ما تغيّر شيء" : c.toString().trim()));
+                int reps = 0;
+                for (Map.Entry<String, Integer> e : seenInStep.entrySet()) if (e.getKey().startsWith(k + "|") && e.getValue() > 2) reps++;
+                logTo(T_CAN, "خطوة " + (k + 1) + " (" + GUIDE[k] + "): " + (c == null ? "ما تغيّر شيء" : c.toString().trim()) + (reps > 0 ? "   [فيه " + reps + " تغيير يتكرر = يرمش]" : ""));
             }
             logTo(T_CAN, "انتهى الاختبار. صوّر الخلاصة وأرسلها.");
             return;
@@ -1213,10 +1216,19 @@ public class MainActivity extends Activity {
                         String k = msg + ":" + i;
                         if (learning) { noisy.add(k); continue; }
                         if (noisy.contains(k)) continue;
-                        Integer n = byteChanges.get(k);
-                        n = n == null ? 1 : n + 1;
-                        byteChanges.put(k, n);
-                        if (n > 6) { noisy.add(k); continue; }
+                        String pat = k + ":" + (i < old.length ? (old[i] & 0xff) : -1) + ">" + (now[i] & 0xff);
+                        if (guideIdx >= 0 && guideIdx < GUIDE.length) {
+                            // في الاختبار الموجّه ما نكتم شيئاً (الإشارة ترمش وتتكرر)، لكن نكتب كل تغيير مرة وحدة في الخطوة.
+                            String sk = guideIdx + "|" + pat;
+                            Integer c = seenInStep.get(sk);
+                            seenInStep.put(sk, c == null ? 1 : c + 1);
+                            if (c != null) continue;
+                        } else {
+                            Integer n = byteChanges.get(k);
+                            n = n == null ? 1 : n + 1;
+                            byteChanges.put(k, n);
+                            if (n > 6) { noisy.add(k); continue; }
+                        }
                         ch.append("  بايت").append(i).append(": ")
                           .append(i < old.length ? String.format("%02X", old[i] & 0xff) : "--")
                           .append("→").append(String.format("%02X", now[i] & 0xff));
