@@ -44,6 +44,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
@@ -147,6 +148,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
         }
         bg.post(this::runAll);
+        logLaunch(getIntent());
     }
 
     // ---------- UI ----------
@@ -264,6 +266,8 @@ public class MainActivity extends Activity {
         safe("البلوتوث", this::bluetooth);
         safe("الكاميرات", this::cameras);
         safe("التقسيم وتعدد النوافذ", this::multiWindow);
+        section("أزرار الدركسون");
+        log("اضغط الآن أي زر في الدركسون (الصوت، التالي، السابق، رفع وخفض الصوت، المكالمة) وراح يظهر رقمه هنا.");
         bg.postDelayed(this::save, 6000);
     }
 
@@ -721,6 +725,29 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         try { unregisterReceiver(installResult); } catch (Throwable ignored) { }
         super.onDestroy();
+    }
+
+    // ---------- Steering-wheel keys ----------
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            log("زر: " + KeyEvent.keyCodeToString(e.getKeyCode()) + " (" + e.getKeyCode() + ") مصدر=" + e.getSource() + " جهاز=" + e.getDeviceId());
+        } else if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 1) {
+            log("    ضغط مطوّل: " + KeyEvent.keyCodeToString(e.getKeyCode()));
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        logLaunch(i);
+    }
+
+    private void logLaunch(Intent i) {
+        if (i == null || Intent.ACTION_MAIN.equals(i.getAction())) return;
+        log("✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
     }
 
     @Override
