@@ -183,6 +183,7 @@ public class MainActivity extends Activity {
         row.addView(button("افتح Autokit", v -> openAutokit(false)));
         row.addView(button("Autokit بجانب التطبيق", v -> openAutokit(true)));
         row.addView(button("انسخ التقرير", v -> copyReport()));
+        row.addView(button("📱 افتح التقرير في الجوال", v -> bg.post(this::serveReport)));
         row.addView(button("أرسل التقرير", v -> shareReport()));
         row.addView(button("أوقف الكاميرا", v -> { stopCameras(); showTexture(false); }));
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -646,6 +647,74 @@ public class MainActivity extends Activity {
         legacyCam = null;
     }
 
+    private java.net.ServerSocket reportServer;
+
+    /**
+     * يعرض التقرير كصفحة على شبكة الهوتسبوت نفسها، فتفتحها من سفاري في الآيفون وتنسخها.
+     * ما يطلع التقرير خارج السيارة والجوال، والصفحة تتقفل لما تقفل التطبيق.
+     */
+    private void serveReport() {
+        try {
+            String ip = localIp();
+            if (ip == null) { log("✗ الشاشة مو متصلة بشبكة واي فاي (هوتسبوت الجوال)"); return; }
+            if (reportServer == null || reportServer.isClosed()) {
+                reportServer = new java.net.ServerSocket(8765);
+                Thread t = new Thread(() -> {
+                    while (reportServer != null && !reportServer.isClosed()) {
+                        try (java.net.Socket so = reportServer.accept()) {
+                            so.setSoTimeout(5000);
+                            InputStream in = so.getInputStream();
+                            byte[] skip = new byte[2048];
+                            in.read(skip);
+                            String text;
+                            synchronized (report) { text = report.toString(); }
+                            String esc = text.replace("&", "&amp;").replace("<", "&lt;");
+                            String html = "<!doctype html><html dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>تقرير قمبر قمر</title></head>"
+                                    + "<body style='font-family:-apple-system;margin:12px'><button onclick=\"navigator.clipboard.writeText(document.getElementById('r').innerText).then(function(){this.textContent='✓ انتسخ'}.bind(this))\" style='width:100%;height:56px;font-size:18px'>انسخ التقرير كاملاً</button>"
+                                    + "<pre id='r' style='white-space:pre-wrap;font-size:12px'>" + esc + "</pre></body></html>";
+                            byte[] b = html.getBytes(StandardCharsets.UTF_8);
+                            OutputStream o = so.getOutputStream();
+                            o.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                            o.write(b);
+                            o.flush();
+                        } catch (Throwable ignored) { }
+                    }
+                }, "report-server");
+                t.setDaemon(true);
+                t.start();
+            }
+            final String url = "http://" + ip + ":8765";
+            log("");
+            log("✓ افتح هذا الرابط في سفاري على الآيفون (وهو متصل بنفس الهوتسبوت): " + url);
+            ui.post(() -> {
+                TextView big = text(url, 34, "#E8B85C");
+                big.setTextIsSelectable(true);
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("افتح هذا الرابط في سفاري على الآيفون")
+                        .setView(big)
+                        .setPositiveButton("تم", null)
+                        .show();
+            });
+        } catch (Throwable e) {
+            log("✗ ما قدرت أفتح صفحة التقرير: " + e.getMessage());
+        }
+    }
+
+    private String localIp() {
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress()) {
+                        String h = a.getHostAddress();
+                        if (h.startsWith("172.20.10.") || h.startsWith("192.168.") || h.startsWith("10.")) return h;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
     private void shareReport() {
         String text;
         synchronized (report) { text = report.toString(); }
@@ -769,6 +838,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { if (reportServer != null) reportServer.close(); } catch (Throwable ignored) { }
         try { unregisterReceiver(installResult); } catch (Throwable ignored) { }
         super.onDestroy();
     }
@@ -861,7 +931,7 @@ public class MainActivity extends Activity {
     }
 
     private void logLaunch(Intent i) {
-        if (i == null || Intent.ACTION_MAIN.equals(i.getAction())) return;
+        if (i == null || i.getAction() == null || Intent.ACTION_MAIN.equals(i.getAction())) return;
         log("✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
     }
 
