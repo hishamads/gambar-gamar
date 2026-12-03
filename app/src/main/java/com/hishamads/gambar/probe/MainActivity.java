@@ -246,15 +246,21 @@ public class MainActivity extends Activity {
         return btn;
     }
 
+    private volatile boolean uiPending;
+
+    // The screen is refreshed at most every 400 ms: refreshing it on every line froze the app on long reports.
     private void log(String s) {
         synchronized (report) {
             report.append(s).append('\n');
         }
-        ui.post(() -> {
-            synchronized (report) {
-                out.setText(report.toString());
-            }
-        });
+        if (uiPending) return;
+        uiPending = true;
+        ui.postDelayed(() -> {
+            uiPending = false;
+            String text;
+            synchronized (report) { text = report.toString(); }
+            out.setText(text);
+        }, 400);
     }
 
     private void section(String s) {
@@ -427,10 +433,10 @@ public class MainActivity extends Activity {
                 try { pc = createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY); } catch (Throwable ignored) { }
                 int shown = 0;
                 for (String c : hits) {
-                    if (++shown > 60) { log("    …"); break; }
+                    if (++shown > 30) { log("    …"); break; }
                     log("    " + c);
                     String simple = c.substring(c.lastIndexOf('.') + 1);
-                    if (pc != null && deep.matcher(simple).find() && deepShown < 25 && !simple.contains("$")) {
+                    if (pc != null && deep.matcher(simple).find() && deepShown < 12 && !simple.contains("$")) {
                         deepShown++;
                         try {
                             Class<?> k = pc.getClassLoader().loadClass(c);
@@ -441,7 +447,7 @@ public class MainActivity extends Activity {
                                 Class<?>[] ps = me.getParameterTypes();
                                 for (int i = 0; i < ps.length; i++) { if (i > 0) sb.append(", "); sb.append(ps[i].getSimpleName()); }
                                 log(sb.append(") → ").append(me.getReturnType().getSimpleName()).toString());
-                                if (++m >= 40) { log("        …"); break; }
+                                if (++m >= 25) { log("        …"); break; }
                             }
                         } catch (Throwable e) { log("        (ما قدرت أقرأ دواله: " + e.getClass().getSimpleName() + ")"); }
                     }
