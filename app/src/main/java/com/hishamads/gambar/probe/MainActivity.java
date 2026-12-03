@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
     private volatile String cur = "البداية";
     private volatile String shown = "البداية";
     private TextView topicTitle;
+    private final Map<String, Integer> lineNo = new HashMap<>();
     private final List<String> vendorPackages = new ArrayList<>();
     private TextView out;
     private LinearLayout camButtons;
@@ -316,7 +317,7 @@ public class MainActivity extends Activity {
 
     /** يبدأ تقريراً جديداً لهذا الزر: يمسح تقريره السابق ويعرضه وحده. */
     private void begin(String topic) {
-        synchronized (topics) { topics.put(topic, new StringBuilder()); }
+        synchronized (topics) { topics.put(topic, new StringBuilder()); lineNo.remove(topic); }
         cur = topic;
         show(topic);
         log("قمبر قمر — تقرير: " + topic + "   (النسخة " + versionCode() + ")");
@@ -347,7 +348,13 @@ public class MainActivity extends Activity {
         synchronized (topics) {
             StringBuilder sb = topics.get(topic);
             if (sb == null) { sb = new StringBuilder(); topics.put(topic, sb); }
-            sb.append(s).append('\n');
+            if (s.trim().isEmpty()) sb.append('\n');
+            else {
+                Integer n = lineNo.get(topic);
+                n = n == null ? 1 : n + 1;
+                lineNo.put(topic, n);
+                sb.append(n).append(") ").append(s).append('\n');
+            }
         }
         if (topic.equals(shown)) refresh(400);
     }
@@ -1076,6 +1083,7 @@ public class MainActivity extends Activity {
     private final Map<Integer, byte[]> msgLast = new HashMap<>();
     private final Map<String, Integer> byteChanges = new HashMap<>();
     private int markNo;
+    private boolean canTypeLogged;
 
     /** يضيف علامة مرقّمة في التقرير: اضغطها قبل كل حركة (إشارة، قير، باب) عشان نعرف أي تغيير يخص أي حركة. */
     private void mark() {
@@ -1098,11 +1106,22 @@ public class MainActivity extends Activity {
                 if (fd == null) { logTo(T_CAN, "مجموعة " + id + " → " + describe(ed)); return; }
                 fd.setAccessible(true);
                 Object m = fd.get(ed);
-                if (!(m instanceof Map)) return;
-                for (Map.Entry<?, ?> e : ((Map<?, ?>) m).entrySet()) {
-                    if (!(e.getValue() instanceof byte[])) continue;
-                    int msg = ((Number) e.getKey()).intValue();
-                    byte[] now = ((byte[]) e.getValue()).clone();
+                // mSourceDatas طلع SparseArray (رقم الرسالة → بايتات)، ونقبل Map احتياطاً.
+                List<Integer> keys = new ArrayList<>();
+                List<Object> vals = new ArrayList<>();
+                if (m instanceof android.util.SparseArray) {
+                    android.util.SparseArray<?> sa = (android.util.SparseArray<?>) m;
+                    for (int i = 0; i < sa.size(); i++) { keys.add(sa.keyAt(i)); vals.add(sa.valueAt(i)); }
+                } else if (m instanceof Map) {
+                    for (Map.Entry<?, ?> e : ((Map<?, ?>) m).entrySet()) { keys.add(((Number) e.getKey()).intValue()); vals.add(e.getValue()); }
+                } else {
+                    if (!canTypeLogged) { canTypeLogged = true; logTo(T_CAN, "نوع البيانات غير متوقع: " + (m == null ? "فاضي" : m.getClass().getName())); }
+                    return;
+                }
+                for (int q = 0; q < keys.size(); q++) {
+                    if (!(vals.get(q) instanceof byte[])) continue;
+                    int msg = keys.get(q);
+                    byte[] now = ((byte[]) vals.get(q)).clone();
                     byte[] old = msgLast.put(msg, now);
                     if (old == null) { logTo(T_CAN, "رسالة " + msg + " (مجموعة " + id + ") بدايتها: " + hex(now, null)); continue; }
                     StringBuilder ch = new StringBuilder();
