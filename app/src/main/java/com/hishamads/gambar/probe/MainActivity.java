@@ -220,6 +220,7 @@ public class MainActivity extends Activity {
         tr.addView(topicButton("الاتصال بالخدمات", this::binds));
         tr.addView(topicButton(T_CAN, null));
         tr.addView(topicButton("الكاميرات", this::cameras));
+        tr.addView(topicButton("📷 كاميرا 360 (آمن)", this::avmSafe));
         tr.addView(topicButton("🎤 الميكروفون", () -> { micInfo(); micTest(); }));
         tr.addView(topicButton("البلوتوث", this::bluetooth));
         tr.addView(topicButton("التقسيم وAutokit", this::multiWindow));
@@ -1354,6 +1355,125 @@ public class MainActivity extends Activity {
             }, bg);
             bg.postDelayed(() -> { if (frames[0] == 0) { log("☀ الكاميرا " + id + ": ما وصلت ولا صورة خلال 6 ثواني (ما فيه إشارة)"); stopCameras(); } }, 6000);
         } catch (Throwable e) { log("✗ " + e); }
+    }
+
+    // ---------- 360 camera, safe: never opens a camera ----------
+
+    /**
+     * يبحث عن تطبيق وخدمة كاميرا 360 الرسميين بدون ما يفتح أي كاميرا:
+     * يعرض شاشاتها وخدماتها، ويتصل بالخدمة فقط لو كانت شغّالة أصلاً، ويقرأ دوال القراءة (get/is) بمهلة 3 ثواني.
+     * أزرار الفتح تفتح تطبيق السيارة نفسه، وهو اللي يتعامل مع الكاميرا.
+     */
+    private void avmSafe() {
+        log("هذا الفحص ما يفتح أي كاميرا بنفسه. جرّبه والقير على P.");
+        java.util.regex.Pattern pat = java.util.regex.Pattern.compile("(?i)(avm|360|svm|panoram|rvc|reverse|backcar|rearview|carcamera)");
+        PackageManager pm = getPackageManager();
+        final List<String[]> opens = new ArrayList<>();
+        List<String> avmPkgs = new ArrayList<>();
+        section("تطبيقات وخدمات كاميرا 360");
+        for (PackageInfo pi : pm.getInstalledPackages(PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES)) {
+            boolean pkgHit = pat.matcher(pi.packageName).find();
+            List<String> acts = new ArrayList<>(), svcs = new ArrayList<>();
+            if (pi.activities != null) for (android.content.pm.ActivityInfo a : pi.activities)
+                if ((pkgHit || pat.matcher(a.name).find()) && a.exported) acts.add(a.name);
+            if (pi.services != null) for (android.content.pm.ServiceInfo sv : pi.services)
+                if (pkgHit || pat.matcher(sv.name).find()) svcs.add(sv.name + (sv.exported ? "" : " (مقفلة)"));
+            if (!pkgHit && acts.isEmpty() && svcs.isEmpty()) continue;
+            avmPkgs.add(pi.packageName);
+            log("📦 " + pi.packageName);
+            for (String a : acts) { log("    شاشة: " + a); if (opens.size() < 8) opens.add(new String[]{pi.packageName, a}); }
+            for (String sv : svcs) log("    خدمة: " + sv);
+            Intent li = pm.getLaunchIntentForPackage(pi.packageName);
+            if (li != null) log("    له أيقونة تشغيل");
+        }
+        if (avmPkgs.isEmpty()) log("ما لقيت تطبيق كاميرا 360 باسم واضح.");
+
+        section("دوال خدمة 360");
+        Class<?> stub = null;
+        ClassLoader foundIn = null;
+        List<String> places = new ArrayList<>(avmPkgs);
+        places.add("com.autochips.avmplayer");
+        for (String pkg : places) {
+            try {
+                ClassLoader cl = createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY).getClassLoader();
+                stub = cl.loadClass("com.autochips.avmplayer.IAvmService$Stub");
+                foundIn = cl;
+                log("✓ واجهة IAvmService موجودة في " + pkg);
+                break;
+            } catch (Throwable ignored) { }
+        }
+        if (stub == null) { log("✗ ما لقيت واجهة IAvmService"); }
+        else {
+            try {
+                Class<?> iface = foundIn.loadClass("com.autochips.avmplayer.IAvmService");
+                for (Method m : iface.getDeclaredMethods()) {
+                    StringBuilder sb = new StringBuilder("    ").append(m.getName()).append('(');
+                    Class<?>[] ps = m.getParameterTypes();
+                    for (int i = 0; i < ps.length; i++) { if (i > 0) sb.append(", "); sb.append(ps[i].getSimpleName()); }
+                    log(sb.append(") → ").append(m.getReturnType().getSimpleName()).toString());
+                }
+            } catch (Throwable e) { log("✗ " + e); }
+        }
+
+        // الاتصال بالخدمة فقط لو شغّالة (بدون تشغيلها)، وقراءة الدوال الآمنة.
+        final Class<?> stubF = stub;
+        for (String pkg : avmPkgs) {
+            try {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SERVICES);
+                if (pi.services == null) continue;
+                for (android.content.pm.ServiceInfo sv : pi.services) {
+                    if (!sv.exported || !pat.matcher(sv.name).find()) continue;
+                    Intent i = new Intent().setComponent(new ComponentName(pkg, sv.name));
+                    final String label = sv.name;
+                    boolean ok = bindService(i, new ServiceConnection() {
+                        @Override public void onServiceConnected(ComponentName n, IBinder b) { bg.post(() -> avmRead(label, b, stubF)); }
+                        @Override public void onServiceDisconnected(ComponentName n) { }
+                    }, 0);
+                    log((ok ? "… أحاول الاتصال (لو شغّالة): " : "✗ رفضت: ") + label);
+                }
+            } catch (Throwable e) { log("✗ " + e); }
+        }
+
+        ui.post(() -> {
+            camButtons.removeAllViews();
+            for (String[] o : opens) {
+                String shortName = o[1].substring(o[1].lastIndexOf('.') + 1);
+                camButtons.addView(button("افتح شاشة السيارة: " + shortName, v -> {
+                    log("فتحت شاشة السيارة الرسمية: " + o[1] + ". للرجوع اضغط زر الرجوع أو البيت.");
+                    try { startActivity(new Intent().setComponent(new ComponentName(o[0], o[1])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                    catch (Throwable e) { log("✗ ما انفتحت: " + e.getClass().getSimpleName()); }
+                }));
+            }
+        });
+        if (!opens.isEmpty()) log("ظهرت أزرار تحت الصف الثاني لفتح شاشات 360 الرسمية. جرّبها وأنت على P، وصوّر وش يظهر.");
+    }
+
+    private void avmRead(String label, IBinder b, Class<?> stub) {
+        try { log("✓ متصل بـ " + label + " — الواجهة: " + b.getInterfaceDescriptor()); } catch (Throwable e) { log("✓ متصل بـ " + label); }
+        if (stub == null) return;
+        try {
+            Object svc = stub.getMethod("asInterface", IBinder.class).invoke(null, b);
+            for (Method m : svc.getClass().getInterfaces()[0].getDeclaredMethods()) {
+                String n = m.getName();
+                if (m.getParameterTypes().length != 0) continue;
+                if (!(n.startsWith("get") || n.startsWith("is") || n.startsWith("query"))) continue;
+                final Object[] res = {null};
+                final Throwable[] err = {null};
+                Thread t = new Thread(() -> { try { res[0] = m.invoke(svc); } catch (Throwable e) { err[0] = e.getCause() != null ? e.getCause() : e; } });
+                t.setDaemon(true);
+                t.start();
+                t.join(3000);
+                if (t.isAlive()) log("    " + n + "() ← ما رد خلال 3 ثواني (تركته)");
+                else if (err[0] != null) log("    " + n + "() ← خطأ: " + err[0].getClass().getSimpleName());
+                else log("    " + n + "() = " + describeValue(res[0]));
+            }
+        } catch (Throwable e) { log("✗ " + e); }
+    }
+
+    private static String describeValue(Object v) {
+        if (v == null) return "فاضي";
+        if (v instanceof Number || v instanceof Boolean || v instanceof String) return String.valueOf(v);
+        return describe(v);
     }
 
     // ---------- Steering-wheel keys ----------
