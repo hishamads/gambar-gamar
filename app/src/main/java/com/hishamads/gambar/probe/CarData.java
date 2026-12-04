@@ -30,7 +30,7 @@ public class CarData {
     public volatile String gear = "";
     /** القيم الخام للقير (مؤقتاً، لضبط قيمة D وR أثناء القيادة). */
     public volatile String gearRaw = "";
-    private volatile int raw824 = -1, raw792 = -1;
+    private volatile int raw824 = -1, raw792 = -1, raw854 = -1;
 
     private final Context ctx;
     private final Handler bg;
@@ -119,14 +119,15 @@ public class CarData {
             case 792: {
                 int v = b(d, 6); if (v >= 0) brake = v == 0x01;
                 int g = b(d, 3); raw792 = g;
-                if (gear.isEmpty() && g == 0x06) gear = "P";
                 break;
             }
-            case 824: {
+            // 824 بايت 4 = وضع ذراع القير اللحظي (يرجع للوسط 1E بعد كل تحريك)، فما نعتمد عليه للقير الفعلي.
+            case 824: raw824 = b(d, 4); break;
+            // 854 بايت 4 = القير الفعلي (مرشّح): P=04، D=03. الباقي نضبطه من القراءات.
+            case 854: {
                 int v = b(d, 4);
-                raw824 = v;
-                String g = v == 0x1A ? "P" : v == 0x1C ? "R" : v == 0x1E ? "N" : (v == 0x02 || v == 0x03 || v == 0x04) ? "D" : "?";
-                gear = g;
+                raw854 = v;
+                gear = v == 0x04 ? "P" : v == 0x03 ? "D" : v < 0 ? "" : "?";
                 break;
             }
             case 662: { int v = b(d, 4); if (v >= 0) doorOpen = (v & 0x04) == 0; break; }
@@ -144,7 +145,7 @@ public class CarData {
     }
 
     private void notifyIfChanged() {
-        gearRaw = String.format(Locale.ROOT, "%02X·%02X", raw824 & 0xff, raw792 & 0xff);
+        gearRaw = String.format(Locale.ROOT, "%02X | %02X·%02X", raw854 & 0xff, raw824 & 0xff, raw792 & 0xff);
         String sig = gearRaw + connected + gear + right + left + hazard + brake + doorOpen + ventOn + window + "/" + sunroof;
         if (sig.equals(lastSig)) return;
         lastSig = sig;
