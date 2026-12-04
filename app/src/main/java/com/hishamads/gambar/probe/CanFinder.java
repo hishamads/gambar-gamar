@@ -85,6 +85,33 @@ public final class CanFinder {
         return out;
     }
 
+    /**
+     * بحث بدون إزاحة معروفة: أربع بايتات فروقها مثل فروق الحرارة (الخام − الحرارة ثابت).
+     * يرجّع نصوص للعرض: الرسالة والبايتات والإزاحة.
+     */
+    public static List<String> pattern(Map<Integer, byte[]> all, double[] t) {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<Integer, byte[]> m : all.entrySet()) {
+            byte[] d = m.getValue();
+            for (int a = 0; a < d.length; a++) {
+                int off = (d[a] & 0xff) - (int) Math.round(t[0]);
+                if (off < -20 || off > 120) continue;
+                for (int b = 0; b < d.length; b++) {
+                    if (b == a || Math.abs((d[b] & 0xff) - off - t[1]) > 1) continue;
+                    for (int c = 0; c < d.length; c++) {
+                        if (c == a || c == b || Math.abs((d[c] & 0xff) - off - t[2]) > 1) continue;
+                        for (int e = 0; e < d.length; e++) {
+                            if (e == a || e == b || e == c || Math.abs((d[e] & 0xff) - off - t[3]) > 1) continue;
+                            out.add(m.getKey() + " ب" + a + "،" + b + "،" + c + "،" + e + " (خام−" + off + ")");
+                            if (out.size() > 12) return out;
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** يفك قيم محفوظة (msg:enc:p0,…) من بايتات رسالة؛ null لو ما تخصها. */
     public static double[] decode(String saved, Enc[] encs, int msg, byte[] d) {
         if (saved == null || saved.isEmpty()) return null;

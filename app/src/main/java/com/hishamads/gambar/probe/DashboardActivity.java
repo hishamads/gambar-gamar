@@ -1327,6 +1327,41 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void runTireSearch(double[] p, double[] tc) {
+        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, t("أدوّر في بيانات السيارة…", "Searching car data…"), true);
+        bg.post(() -> {
+            car.scanAll(1023);
+            String classes = tireClasses();
+            ui.post(() -> { try { pd.dismiss(); } catch (Throwable ignored) { } runTireSearch2(p, tc, classes); });
+        });
+    }
+
+    /** يدوّر في تطبيقات الشركة المصنّعة عن أصناف لها علاقة بالإطارات (Tire / Tpms). */
+    @SuppressWarnings("deprecation")
+    private String tireClasses() {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        try {
+            for (android.content.pm.ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
+                String pk = ai.packageName;
+                if (!(pk.startsWith("com.zhonghong") || pk.startsWith("com.yftech") || pk.startsWith("com.gac") || pk.startsWith("com.autochips") || pk.startsWith("com.logic"))) continue;
+                try {
+                    dalvik.system.DexFile df = new dalvik.system.DexFile(ai.sourceDir);
+                    java.util.Enumeration<String> en = df.entries();
+                    while (en.hasMoreElements()) {
+                        String c = en.nextElement();
+                        String lc = c.toLowerCase(Locale.ROOT);
+                        if ((lc.contains("tpms") || lc.contains("tire") || lc.contains("tyre")) && !lc.contains("$")) {
+                            sb.append("   • ").append(c).append('\n');
+                            if (++n >= 15) return sb.toString();
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable ignored) { }
+        return sb.toString();
+    }
+
+    private void runTireSearch2(double[] p, double[] tc, String classes) {
         java.util.Map<Integer, byte[]> snap = new java.util.HashMap<>(car.all);
         StringBuilder r = new StringBuilder(t("عدد رسائل السيارة: ", "Car messages: ") + snap.size() + "\n\n");
         List<CanFinder.Hit> hp = CanFinder.quad(snap, p, CanFinder.PRESS, 0.9);
@@ -1339,7 +1374,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         for (int i = 0; i < Math.min(4, hp.size()); i++) r.append("   • ").append(hp.get(i).text(CanFinder.PRESS)).append('\n');
         r.append(t("الحرارة: ", "Temperature: ")).append(bt2 == null ? t("ما لقيتها ✗", "not found ✗") : "✓ " + bt2.text(CanFinder.TEMP)).append('\n');
         for (int i = 0; i < Math.min(4, ht.size()); i++) r.append("   • ").append(ht.get(i).text(CanFinder.TEMP)).append('\n');
-        if (bp != null) e.putString("tireMapP", bp.save());
+        if (bt2 == null && tc != null) {
+            List<String> pat = CanFinder.pattern(snap, tc);
+            r.append(t("بحث بنمط الحرارة: ", "Temperature pattern: ")).append(pat.isEmpty() ? "✗" : "").append('\n');
+            for (String x : pat) r.append("   • ").append(x).append('\n');
+        }
+        r.append(t("أصناف الإطارات في النظام: ", "Tire classes: ")).append(classes.isEmpty() ? "✗\n" : "\n" + classes);
+                if (bp != null) e.putString("tireMapP", bp.save());
         if (bt2 != null) e.putString("tireMapT", bt2.save());
         e.apply();
         car.reloadMaps();

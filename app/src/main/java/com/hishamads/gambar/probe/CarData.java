@@ -108,6 +108,9 @@ public class CarData {
         }
     }
 
+    /** يقرأ كل مجموعات البيانات (للبحث عن الإطارات). يُستدعى من خيط خلفي. */
+    public void scanAll(int max) { for (int id = 0; id <= max; id++) read(id); }
+
     private void read(int id) {
         Object it = iface;
         if (it == null) return;
