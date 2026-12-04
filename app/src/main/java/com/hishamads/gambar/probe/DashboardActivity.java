@@ -50,7 +50,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private TextView gearRaw;
     private android.view.TextureView cpView;
     private LinearLayout cpOverlay;
-    private TextView cpStop;
+    private TextView paneClose;
+    private android.webkit.WebView ytView;
+    private String paneMode = "";
     private CarlinkDongle dongle;
     private FrameLayout heroFrame;
     private android.webkit.WebView dkView;
@@ -232,6 +234,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void build() {
         if (dongle != null && dongle.isRunning()) { dongle.stop(); dongle = null; }
         if (dkView != null) { try { dkView.destroy(); } catch (Throwable ignored) { } dkView = null; }
+        if (ytView != null) { try { ytView.destroy(); } catch (Throwable ignored) { } ytView = null; }
         pickTheme();
         getWindow().setStatusBarColor(cBg);
         boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
@@ -252,10 +255,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         moon.setGravity(Gravity.CENTER);
         moon.setPadding(0, 0, 0, dp(8));
         rail.addView(moon);
-        rail.addView(railButton("▶", "CarPlay", v -> showCarPlayPane()));
+        View cpBtn = railButton("▶", "CarPlay", v -> showCarPlayPane());
+        cpBtn.setOnLongClickListener(v -> { openCarPlay(); return true; });
+        rail.addView(cpBtn);
         View dkBtn = railButton("🧭", t("ملك الصحراء", "Desert King"), v -> showDesertPane());
         dkBtn.setOnLongClickListener(v -> { openDesertKing(); return true; });
         rail.addView(dkBtn);
+        View ytBtn = railButton("▶︎", "YouTube", v -> showYouTubePane());
+        ytBtn.setOnLongClickListener(v -> { String yt = findPkg("youtube"); if (yt != null) launch(yt); return true; });
+        rail.addView(ytBtn);
         rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
@@ -280,6 +288,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         date.setPadding(dp(14), dp(14), 0, 0);
         top.addView(clock);
         top.addView(date);
+        paneClose = text(t("✕  إغلاق النافذة", "✕  Close"), 17, 0xFFFFFFFF, true);
+        paneClose.setBackground(round(0xCCB23B35, 14));
+        paneClose.setPadding(dp(16), dp(8), dp(16), dp(8));
+        paneClose.setVisibility(View.GONE);
+        paneClose.setOnClickListener(v -> closePane());
+        LinearLayout.LayoutParams pcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pcp.setMargins(dp(20), 0, 0, 0);
+        top.addView(paneClose, pcp);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         sigLeft = text("◀", 34, cSub & 0x55FFFFFF, true);
@@ -336,45 +352,23 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cpOverlay = new LinearLayout(this);
         cpOverlay.setOrientation(LinearLayout.VERTICAL);
         cpOverlay.setGravity(Gravity.CENTER);
-        TextView hIcon = text("▶", 64, cAccent, true);
+        TextView hIcon = text("☾", 84, cAccent, true);
         hIcon.setGravity(Gravity.CENTER);
-        TextView hTitle = text("CarPlay", 40, cText, true);
+        TextView hTitle = text(t("قمبر قمر", "Gambar Gamar"), 40, cText, true);
         hTitle.setGravity(Gravity.CENTER);
-        carplayStatus = text(t("اختر طريقة الفتح", "Choose how to open"), 17, cSub, false);
+        carplayStatus = text(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"), 17, cSub, false);
         carplayStatus.setGravity(Gravity.CENTER);
         carplayStatus.setPadding(dp(30), dp(10), dp(30), dp(16));
-        LinearLayout hb = new LinearLayout(this);
-        hb.setGravity(Gravity.CENTER);
-        TextView inWin = text(t("▶ داخل النافذة (تجريبي)", "▶ In this window (beta)"), 19, cBg, true);
-        inWin.setBackground(round(cAccent, 16));
-        inWin.setPadding(dp(22), dp(14), dp(22), dp(14));
-        inWin.setOnClickListener(v -> startInWindow());
-        TextView full = text(t("↗ Autokit كامل الشاشة", "↗ Autokit full screen"), 19, cText, true);
-        full.setBackground(round(cCard2, 16));
-        full.setPadding(dp(22), dp(14), dp(22), dp(14));
-        full.setOnClickListener(v -> openCarPlay());
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.setMargins(dp(8), 0, dp(8), 0);
-        hb.addView(inWin, bp);
-        hb.addView(full, new LinearLayout.LayoutParams(bp));
         cpOverlay.addView(hIcon);
         cpOverlay.addView(hTitle);
         cpOverlay.addView(carplayStatus);
-        cpOverlay.addView(hb);
         hero.addView(cpOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        cpStop = text("⏹", 22, 0xFFFFFFFF, true);
-        cpStop.setBackground(round(0x99000000, 14));
-        cpStop.setPadding(dp(14), dp(8), dp(14), dp(8));
-        cpStop.setVisibility(View.GONE);
-        cpStop.setOnClickListener(v -> stopInWindow());
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        sp.setMargins(dp(10), dp(10), dp(10), dp(10));
-        hero.addView(cpStop, sp);
 
         // ملك الصحراء داخل نفس النافذة (يُنشأ عند أول فتح)
         heroFrame = hero;
         dkView = null;
+        ytView = null;
+        paneMode = "";
 
         LinearLayout cards = new LinearLayout(this);
         cards.setOrientation(LinearLayout.VERTICAL);
@@ -396,18 +390,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         keys.addView(pill("⏭", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)));
         c2.addView(keys);
 
-        // البطاقة 3: التطبيقات
-        LinearLayout c3 = card(t("اختصارات", "Shortcuts"));
-        LinearLayout apps = new LinearLayout(this);
-        apps.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
-        String dk = findDesertKing();
-        if (dk != null) apps.addView(pill("🧭", v -> launch(dk)));
-        String yt = findPkg("youtube");
-        if (yt != null) apps.addView(pill("▶︎ YouTube", v -> launch(yt)));
-        apps.addView(pill("🗺", v -> launch(CAR_NAV)));
-        apps.addView(pill("🔧", v -> startActivity(new Intent(this, MainActivity.class))));
-        c3.addView(apps);
-
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.6f);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -415,7 +397,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         p3.setMargins(0, dp(12), 0, 0);
         p2.setMargins(0, 0, 0, 0);
         cards.addView(c2, p2);
-        cards.addView(c3, p3);
 
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 3.4f));
@@ -446,11 +427,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cpView.post(() -> {
             android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
             if (st == null) { cpView.postDelayed(this::startInWindow, 400); return; }
-            int w = cpView.getWidth() & ~1, h = cpView.getHeight() & ~1;
+            // نطلب من CarPlay صورة أكبر من المربع ثم نصغّرها، فتصغر الأيقونات وتصير أوضح.
+            float sc = Math.min(1.5f, 1920f / Math.max(1, cpView.getWidth()));
+            int w = Math.round(cpView.getWidth() * sc) & ~1, h = Math.round(cpView.getHeight() * sc) & ~1;
             st.setDefaultBufferSize(w, h);
             dongle = new CarlinkDongle(this, w, h, new CarlinkDongle.Ui() {
                 @Override public void status(String s) { ui.post(() -> { if (!s.isEmpty()) carplayStatus.setText(s); }); }
-                @Override public void videoStarted() { ui.post(() -> { cpOverlay.setVisibility(View.GONE); cpStop.setVisibility(View.VISIBLE); }); }
+                @Override public void videoStarted() { ui.post(() -> { if ("carplay".equals(paneMode)) cpOverlay.setVisibility(View.GONE); }); }
             });
             dongle.start(new android.view.Surface(st));
         });
@@ -459,10 +442,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void stopInWindow() {
         if (dongle != null) dongle.stop();
         dongle = null;
-        cpOverlay.setVisibility(View.VISIBLE);
-        cpStop.setVisibility(View.GONE);
         cpView.setVisibility(View.INVISIBLE);
-        carplayStatus.setText(t("توقف CarPlay داخل النافذة", "In-window CarPlay stopped"));
     }
 
     @Override protected void onDestroy() {
@@ -471,7 +451,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void openCarPlay() {
-        if (dongle != null && dongle.isRunning()) stopInWindow();
+        if (dongle != null && dongle.isRunning()) { stopInWindow(); showIdle(); }
         if (!launch(AUTOKIT)) carplayStatus.setText(t("تطبيق Autokit غير مثبت", "Autokit is not installed"));
     }
 
@@ -523,11 +503,58 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // ---------- ملك الصحراء داخل النافذة ----------
 
-    /** يرجّع CarPlay للنافذة. */
-    private void showCarPlayPane() {
+    private void hideAllPanes() {
+        cpView.setVisibility(View.INVISIBLE);
         if (dkView != null) dkView.setVisibility(View.GONE);
-        if (dongle != null && dongle.isRunning()) { cpView.setVisibility(View.VISIBLE); cpStop.setVisibility(View.VISIBLE); }
-        else cpOverlay.setVisibility(View.VISIBLE);
+        if (ytView != null) ytView.setVisibility(View.GONE);
+        cpOverlay.setVisibility(View.GONE);
+    }
+
+    private void showIdle() {
+        hideAllPanes();
+        paneMode = "";
+        cpOverlay.setVisibility(View.VISIBLE);
+        carplayStatus.setText(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"));
+        paneClose.setVisibility(View.GONE);
+    }
+
+    /** يغلق اللي مفتوح في النافذة ويرجعها لشعار قمبر قمر. */
+    private void closePane() {
+        if ("carplay".equals(paneMode)) stopInWindow();
+        else if ("dk".equals(paneMode) && dkView != null) { dkView.destroy(); dkView = null; }
+        else if ("yt".equals(paneMode) && ytView != null) { ytView.loadUrl("about:blank"); ytView.destroy(); ytView = null; }
+        showIdle();
+    }
+
+    /** CarPlay داخل النافذة. الضغط المطوّل على الزر يفتح Autokit بكامل الشاشة. */
+    private void showCarPlayPane() {
+        hideAllPanes();
+        paneMode = "carplay";
+        paneClose.setVisibility(View.VISIBLE);
+        cpView.setVisibility(View.VISIBLE);
+        if (dongle != null && dongle.isRunning()) return;
+        cpOverlay.setVisibility(View.VISIBLE);
+        startInWindow();
+    }
+
+    /** يوتيوب داخل النافذة. الضغط المطوّل يفتح تطبيق يوتيوب. */
+    private void showYouTubePane() {
+        hideAllPanes();
+        paneMode = "yt";
+        paneClose.setVisibility(View.VISIBLE);
+        if (ytView == null) {
+            android.webkit.WebView w = new android.webkit.WebView(this);
+            android.webkit.WebSettings ws = w.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            w.setWebChromeClient(new android.webkit.WebChromeClient());
+            w.setWebViewClient(new android.webkit.WebViewClient());
+            heroFrame.addView(w, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            w.loadUrl("https://m.youtube.com/");
+            ytView = w;
+        }
+        ytView.setVisibility(View.VISIBLE);
     }
 
     /**
@@ -537,9 +564,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void showDesertPane() {
         if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION}, 5);
-        cpOverlay.setVisibility(View.GONE);
-        cpView.setVisibility(View.INVISIBLE);
-        cpStop.setVisibility(View.GONE);
+        hideAllPanes();
+        paneMode = "dk";
+        paneClose.setVisibility(View.VISIBLE);
         if (dkView == null) createDesertView();
         dkView.setVisibility(View.VISIBLE);
     }
