@@ -558,11 +558,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         paneClose.setVisibility(View.GONE);
     }
 
+    /** يشيل صفحة الويب من النافذة فعلاً ثم ينهيها، عشان ما تبقى صورتها الأخيرة فوق التطبيقات الثانية. */
+    private void killWeb(android.webkit.WebView w) {
+        try { w.stopLoading(); w.loadUrl("about:blank"); } catch (Throwable ignored) { }
+        ViewGroup p = (ViewGroup) w.getParent();
+        if (p != null) p.removeView(w);
+        try { w.destroy(); } catch (Throwable ignored) { }
+    }
+
     /** يغلق اللي مفتوح في النافذة ويرجعها لشعار قمبر قمر. */
     private void closePane() {
         if ("carplay".equals(paneMode)) stopInWindow();
-        else if ("dk".equals(paneMode) && dkView != null) { dkView.destroy(); dkView = null; }
-        else if ("yt".equals(paneMode) && ytView != null) { ytView.loadUrl("about:blank"); ytView.destroy(); ytView = null; }
+        else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
+        else if ("yt".equals(paneMode) && ytView != null) { killWeb(ytView); ytView = null; }
         showIdle();
     }
 
