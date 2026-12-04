@@ -127,7 +127,8 @@ public class CarData {
             case 854: {
                 int v = b(d, 4);
                 raw854 = v;
-                gear = v == 0x04 ? "P" : v == 0x03 ? "D" : v < 0 ? "" : "?";
+                // من القراءة على السيارة: P=01، N=03، D=04، وR غالباً 02.
+                gear = v == 0x01 ? "P" : v == 0x02 ? "R" : v == 0x03 ? "N" : v == 0x04 ? "D" : v < 0 ? "" : "?";
                 break;
             }
             case 662: { int v = b(d, 4); if (v >= 0) doorOpen = (v & 0x04) == 0; break; }

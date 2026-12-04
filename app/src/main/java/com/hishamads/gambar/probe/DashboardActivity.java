@@ -148,7 +148,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         List<String> warn = new ArrayList<>();
         if (d.windowOpen()) warn.add(t("النافذة", "window"));
         if (d.sunroofOpen()) warn.add(t("فتحة السقف", "sunroof"));
-        if (warn.isEmpty()) alertBox.setVisibility(View.GONE);
+        if (true) alertBox.setVisibility(View.GONE);
         else {
             alertBox.setVisibility(View.VISIBLE);
             alertText.setText("⚠  " + t("مفتوح: ", "Open: ") + android.text.TextUtils.join(t("، ", ", "), warn));
@@ -292,9 +292,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         gp.setMargins(dp(18), 0, dp(18), 0);
         top.addView(gearBadge, gp);
         top.addView(sigRight);
-        gearRaw = text("", 11, cSub, false);
-        gearRaw.setPadding(dp(10), 0, 0, 0);
-        top.addView(gearRaw);
+
         main.addView(top);
 
         // التنبيه
@@ -412,10 +410,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.6f);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         p2.setMargins(0, dp(12), 0, 0);
         p3.setMargins(0, dp(12), 0, 0);
-        cards.addView(c1, p1);
+        p2.setMargins(0, 0, 0, 0);
         cards.addView(c2, p2);
         cards.addView(c3, p3);
 
