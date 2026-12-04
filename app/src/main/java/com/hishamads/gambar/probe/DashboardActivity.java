@@ -207,9 +207,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, dp(12), 0, dp(12));
         v.setBackground(round(cCard2, 18));
-        TextView i = text(icon, 30, cText, false);
+        TextView i = text(icon, 24, cText, false);
         i.setGravity(Gravity.CENTER);
-        TextView tl = text(label, 12, cSub, false);
+        TextView tl = text(label, 10, cSub, false);
         tl.setGravity(Gravity.CENTER);
         v.addView(i);
         v.addView(tl);
@@ -261,15 +261,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(104), ViewGroup.LayoutParams.MATCH_PARENT);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.MATCH_PARENT);
 
         // المساحة الرئيسية
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
 
-        if (driverLeft) { rp.setMargins(0, 0, dp(16), 0); root.addView(rail, rp); root.addView(main, mp); }
-        else { rp.setMargins(dp(16), 0, 0, 0); root.addView(main, mp); root.addView(rail, rp); }
+        if (driverLeft) { rp.setMargins(0, 0, dp(12), 0); root.addView(rail, rp); root.addView(main, mp); }
+        else { rp.setMargins(dp(12), 0, 0, 0); root.addView(main, mp); root.addView(rail, rp); }
 
         // الشريط العلوي: الوقت والقير والإشارات
         LinearLayout top = new LinearLayout(this);
@@ -422,7 +422,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cards.addView(c3, p3);
 
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 2.7f));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 3.4f));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         if (driverLeft) { hp.setMargins(0, 0, dp(14), 0); body.addView(hero, hp); body.addView(cards, cp); }
         else { hp.setMargins(dp(14), 0, 0, 0); body.addView(cards, cp); body.addView(hero, hp); }
