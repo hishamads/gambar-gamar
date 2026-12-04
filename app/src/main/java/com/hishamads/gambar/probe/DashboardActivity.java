@@ -314,8 +314,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         date.setPadding(dp(14), dp(14), 0, 0);
         top.addView(clock);
         top.addView(date);
-        paneClose = text(t("✕  إغلاق النافذة", "✕  Close"), 17, 0xFFFFFFFF, true);
-        paneClose.setBackground(round(0xCCB23B35, 14));
+        // زر الإغلاق على طابع التصميم: خلفية داكنة شفافة وإطار وكتابة بالبرتقالي.
+        paneClose = text(t("✕  إغلاق النافذة", "✕  Close"), 17, cAccent, true);
+        paneClose.setBackground(outlined(cCard, cAccent, 16));
         paneClose.setPadding(dp(16), dp(8), dp(16), dp(8));
         paneClose.setVisibility(View.GONE);
         paneClose.setOnClickListener(v -> closePane());
