@@ -450,7 +450,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaCover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         mediaCover.setBackground(round(cCard2, 14));
         mediaCover.setClipToOutline(true);
-        now.addView(mediaCover, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        FrameLayout coverBox = new FrameLayout(this);
+        coverBox.addView(mediaCover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // بدون صورة ألبوم: نكتب «قمبر قمر» مكانها.
+        coverText = text("☾\n" + t("قمبر قمر", "Gambar Gamar"), 12, cAccent, true);
+        coverText.setGravity(Gravity.CENTER);
+        coverBox.addView(coverText, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        now.addView(coverBox, new LinearLayout.LayoutParams(dp(76), dp(76)));
         LinearLayout ttl = new LinearLayout(this);
         ttl.setOrientation(LinearLayout.VERTICAL);
         ttl.setPadding(dp(14), 0, dp(4), 0);
@@ -507,6 +513,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         volText = text("", 13, cSub, false);
         volText.setGravity(Gravity.CENTER);
         c2.addView(volText);
+        mediaDiag = text("", 11, cSub & 0x99FFFFFF, false);
+        mediaDiag.setGravity(Gravity.CENTER);
+        mediaDiag.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        c2.addView(mediaDiag);
         showVolume();
         showMedia();
 
@@ -565,7 +575,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     /** يشغّل CarPlay بالخلفية بدون ما يفتح النافذة (للأغاني والتحكم من بطاقة الوسائط). */
     private void startCarPlayBg() {
         if (dongle != null && dongle.isRunning()) return;
-        if (!"carplay".equals(paneMode)) cpView.setAlpha(0f);
         startInWindow();
     }
 
@@ -578,17 +587,20 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 6);
         if (CarlinkDongle.find(this) == null) { carplayStatus.setText(t("الدنقل غير موصول", "Dongle not connected")); return; }
         try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(AUTOKIT); } catch (Throwable ignored) { }
-        cpView.setVisibility(View.VISIBLE);
+        boolean show = "carplay".equals(paneMode);
+        if (show) cpView.setVisibility(View.VISIBLE);
         carplayStatus.setText(t("جاري الاتصال بالدنقل…", "Connecting to dongle…"));
         cpView.post(() -> {
-            android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
-            if (st == null) { cpView.postDelayed(this::startInWindow, 400); return; }
+            // بالخلفية ما نحتاج سطح عرض: الصوت والأغاني والأزرار فقط.
+            boolean vis = "carplay".equals(paneMode);
+            android.graphics.SurfaceTexture st = vis ? cpView.getSurfaceTexture() : null;
+            if ((vis && st == null) || cpView.getWidth() == 0) { cpView.postDelayed(this::startInWindow, 400); return; }
             // نطلب من CarPlay صورة أكبر من المربع ثم نصغّرها، فتصغر الأيقونات وتصير أوضح.
             int pw = Math.max(1, cpView.getWidth()), ph = Math.max(1, cpView.getHeight());
             int cw = prefs.getInt("cpWidth", 0);
             float sc = cw > 0 ? cw / (float) pw : 1f;
             int w = Math.round(pw * sc) & ~1, h = Math.round(ph * sc) & ~1;
-            st.setDefaultBufferSize(w, h);
+            if (st != null) st.setDefaultBufferSize(w, h);
             dongle = new CarlinkDongle(this, w, h, prefs.getInt("cpDpi", 160), new CarlinkDongle.Ui() {
                 @Override public void status(String s) {
                     ui.post(() -> {
@@ -610,8 +622,25 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     if (b != null) ui.post(() -> { songCover = b; showMedia(); });
                 }
             });
-            dongle.start(new android.view.Surface(st));
+            dongle.start(st != null ? surfaceFor(st) : null);
         });
+    }
+
+    private android.view.Surface cpSurface;
+    private android.graphics.SurfaceTexture cpSurfaceSt;
+
+    private android.view.Surface surfaceFor(android.graphics.SurfaceTexture st) {
+        if (st != cpSurfaceSt || cpSurface == null) { cpSurfaceSt = st; cpSurface = new android.view.Surface(st); }
+        return cpSurface;
+    }
+
+    /** يرجّع صورة CarPlay للنافذة لما يكون شغّال بالخلفية. */
+    private void attachVideo() {
+        if (dongle == null || !dongle.isRunning() || !"carplay".equals(paneMode)) return;
+        android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
+        if (st == null) { cpView.postDelayed(this::attachVideo, 200); return; }
+        st.setDefaultBufferSize(dongle.width(), dongle.height());
+        dongle.setSurface(surfaceFor(st));
     }
 
     private void stopInWindow() {
@@ -672,7 +701,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     .setPositiveButton(t("تم", "OK"), null).show();
     }
 
-    private TextView srcCp, srcBt;
+    private TextView srcCp, srcBt, mediaDiag;
+    private boolean btPaused;
+    private TextView coverText;
 
     private boolean srcIsCp() { return !"bt".equals(prefs.getString("mediaSrc", "carplay")); }
 
@@ -710,6 +741,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             else startCarPlayBg();
             return;
         }
+        // مشغّل البلوتوث في السيارة ما يفهم «تشغيل/إيقاف» بزر واحد، فنبدّل بين إيقاف وتشغيل.
+        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { btPaused = !btPaused; code = btPaused ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY; }
+        final int kc = code;
         AudioManager am = audio();
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
@@ -720,7 +754,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 if (r.activityInfo == null || getPackageName().equals(r.activityInfo.packageName)) continue;
                 for (int a : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
                     Intent i = new Intent(Intent.ACTION_MEDIA_BUTTON).setClassName(r.activityInfo.packageName, r.activityInfo.name)
-                            .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(a, code));
+                            .putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(a, kc));
                     sendBroadcast(i);
                 }
             }
@@ -764,13 +798,18 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaTitle.setText(has ? songName : !sel ? t("أغاني الجوال عبر بلوتوث السيارة", "Phone music via car Bluetooth")
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));
         mediaArtist.setText(has ? songArtist : "");
-        if (has && songCover != null) mediaCover.setImageBitmap(songCover);
-        else { mediaCover.setImageDrawable(null); }
+        boolean cov = has && songCover != null;
+        if (cov) mediaCover.setImageBitmap(songCover);
+        else mediaCover.setImageDrawable(null);
+        coverText.setVisibility(cov ? View.GONE : View.VISIBLE);
         long pos = songPos + (songPosAt > 0 ? Math.min(3000, System.currentTimeMillis() - songPosAt) : 0);
         boolean prog = has && songDur > 0;
         mediaProg.setVisibility(prog ? View.VISIBLE : View.INVISIBLE);
         mediaProg.setProgress(prog ? (int) Math.min(1000, pos * 1000 / songDur) : 0);
         mediaTime.setText(prog ? mmss(pos) + "  /  " + mmss(songDur) : "");
+        if (mediaDiag != null) mediaDiag.setText(dongle != null && dongle.isRunning()
+                ? "CarPlay ✓  info " + dongle.mediaMsgs + "  cover " + dongle.coverMsgs + "  cmd " + dongle.lastCmd
+                : "CarPlay ✗");
     }
 
     private void onMediaJson(String js) {
@@ -778,7 +817,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             org.json.JSONObject o = new org.json.JSONObject(js);
             if (o.has("MediaSongName")) {
                 String n = o.optString("MediaSongName", "");
-                if (!n.equals(songName)) songCover = null;
                 songName = n;
             }
             if (o.has("MediaArtistName")) songArtist = o.optString("MediaArtistName", "");
@@ -808,8 +846,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void hideAllPanes() {
-        // CarPlay يبقى شغّال بالخلفية (الصوت والأغاني والأزرار): نخفي صورته بالشفافية بدل ما نقفله.
-        cpView.setAlpha(0f);
+        // CarPlay يبقى شغّال بالخلفية (الصوت والأغاني والأزرار): نخفي صورته ونوقف فكّها فقط.
+        cpView.setVisibility(View.INVISIBLE);
+        if (dongle != null) dongle.setSurface(null);
         if (dkView != null) dkView.setVisibility(View.GONE);
         if (ytView != null) ytView.setVisibility(View.GONE);
         cpOverlay.setVisibility(View.GONE);
@@ -845,8 +884,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         paneMode = "carplay";
         paneClose.setVisibility(View.VISIBLE);
         cpView.setVisibility(View.VISIBLE);
-        cpView.setAlpha(1f);
-        if (dongle != null && dongle.isRunning()) return;
+        if (dongle != null && dongle.isRunning()) { cpOverlay.setVisibility(View.VISIBLE); attachVideo(); return; }
         cpOverlay.setVisibility(View.VISIBLE);
         startInWindow();
     }

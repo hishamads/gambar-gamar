@@ -196,6 +196,8 @@ public class CarlinkDongle {
                 // أول 4 بايت نوع المحتوى: 1 = معلومات الأغنية (نص JSON)، 3 = صورة الألبوم.
                 if (d == null || d.length < 5) break;
                 int k = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+                mediaMsgs++;
+                if (k == 3) coverMsgs++;
                 if (k == 1) {
                     int n = d.length;
                     while (n > 4 && d[n - 1] == 0) n--;
@@ -209,7 +211,23 @@ public class CarlinkDongle {
         }
     }
 
+    private volatile Surface pendingSurface;
+    private volatile boolean surfaceChanged;
+    public volatile int mediaMsgs, coverMsgs;
+
+    /** يغيّر سطح العرض: null = CarPlay مخفي (نوقف فك الصورة ويبقى الصوت والتحكم شغّالين). */
+    public void setSurface(Surface s) {
+        pendingSurface = s;
+        surfaceChanged = true;
+        if (s != null && running) touchExec.execute(() -> command(12));
+    }
+
+    public int width() { return width; }
+    public int height() { return height; }
+
     private void video(byte[] d) {
+        if (surfaceChanged) { surfaceChanged = false; releaseCodec(); surface = pendingSurface; }
+        if (surface == null) return;
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
         int w = b.getInt(0), h = b.getInt(4);
         try {
