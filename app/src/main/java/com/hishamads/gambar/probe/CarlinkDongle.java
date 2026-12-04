@@ -226,7 +226,8 @@ public class CarlinkDongle {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
         int decode = b.getInt(0), audioType = b.getInt(8);
         int n = d.length - 12;
-        if (n <= 4) return; // أوامر بدء/إيقاف وتغيير مستوى الصوت، نتجاهلها حالياً
+        if (n == 1) { audioCommand(d[12]); return; }
+        if (n <= 4) return; // تغيير مستوى الصوت
         if (decode < 1 || decode >= DECODE.length) return;
         audioPackets++;
         int key = decode * 100 + audioType;
@@ -235,9 +236,8 @@ public class CarlinkDongle {
             int rate = DECODE[decode][0];
             int ch = DECODE[decode][1] == 2 ? android.media.AudioFormat.CHANNEL_OUT_STEREO : android.media.AudioFormat.CHANNEL_OUT_MONO;
             int min = android.media.AudioTrack.getMinBufferSize(rate, ch, android.media.AudioFormat.ENCODING_PCM_16BIT);
-            int usage = audioType == 2 ? android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-                    : decode == 3 || decode == 5 ? android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION
-                    : android.media.AudioAttributes.USAGE_MEDIA;
+            // كل أصوات CarPlay (موسيقى، توجيه، مكالمات، سيري) على مسار الوسائط: شاشة السيارة تكتم مسارات التوجيه والمكالمات للتطبيقات.
+            int usage = android.media.AudioAttributes.USAGE_MEDIA;
             t = new android.media.AudioTrack.Builder()
                     .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(usage)
                             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -259,7 +259,55 @@ public class CarlinkDongle {
         t.write(d, 12, n & ~1, android.media.AudioTrack.WRITE_NON_BLOCKING);
     }
 
+    // ---------- المايك (سيري والمكالمات) ----------
+    private volatile boolean micOn;
+    private Thread micThread;
+    public volatile int micPackets;
+
+    private void audioCommand(int cmd) {
+        // 3 إعداد الإدخال، 4 بداية مكالمة، 8 بداية سيري ← نشغّل المايك. 5 نهاية مكالمة، 9 نهاية سيري ← نوقفه.
+        if (cmd == 3 || cmd == 4 || cmd == 8) startMic();
+        else if (cmd == 5 || cmd == 9) stopMic();
+    }
+
+    private void startMic() {
+        if (micOn) return;
+        micOn = true;
+        micThread = new Thread(() -> {
+            android.media.AudioRecord rec = null;
+            try {
+                int rate = 16000;
+                int min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
+                        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 6400));
+                rec.startRecording();
+                float gain = ctx.getSharedPreferences("gambar", Context.MODE_PRIVATE).getFloat("micGain", 2.0f);
+                short[] pcm = new short[640]; // 40 ms
+                while (micOn && running) {
+                    int r = rec.read(pcm, 0, pcm.length);
+                    if (r <= 0) continue;
+                    ByteBuffer b = le(12 + r * 2);
+                    b.putInt(5).putFloat(0f).putInt(3);
+                    for (int i = 0; i < r; i++) {
+                        int v = Math.round(pcm[i] * gain);
+                        b.putShort((short) Math.max(-32768, Math.min(32767, v)));
+                    }
+                    if (send(T_AUDIO, b.array())) micPackets++;
+                }
+            } catch (Throwable e) {
+                ui.status("المايك ما اشتغل: " + e.getClass().getSimpleName());
+            } finally {
+                try { if (rec != null) { rec.stop(); rec.release(); } } catch (Throwable ignored) { }
+                micOn = false;
+            }
+        }, "carlink-mic");
+        micThread.start();
+    }
+
+    private void stopMic() { micOn = false; }
+
     private void releaseAudio() {
+        stopMic();
         for (android.media.AudioTrack t : tracks.values()) { try { t.stop(); t.release(); } catch (Throwable ignored) { } }
         tracks.clear();
         if (focus) {

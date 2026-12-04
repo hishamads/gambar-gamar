@@ -463,6 +463,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     /** CarPlay داخل النافذة: قمبر قمر يكلم الدنقل بنفسه بدل Autokit. */
     private void startInWindow() {
         if (dongle != null && dongle.isRunning()) return;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 6);
         if (CarlinkDongle.find(this) == null) { carplayStatus.setText(t("الدنقل غير موصول", "Dongle not connected")); return; }
         try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(AUTOKIT); } catch (Throwable ignored) { }
         cpView.setVisibility(View.VISIBLE);
@@ -569,7 +571,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (a == 16 && prefs.getBoolean("touchDiag", true)) {
             final CarlinkDongle dg = dongle;
             ui.postDelayed(() -> { if (dg != null) paneClose.setText(t("✕  إغلاق", "✕  Close") + "   لمس ✓" + dg.touchOk + " ✗" + dg.touchFail
-                    + String.format(Locale.ROOT, "  (%.2f,%.2f) نوع %X  استرجاع %d  صوت %d", e.getX() / w, e.getY() / h, dg.lastType, dg.reclaims, dg.audioPackets)); }, 150);
+                    + String.format(Locale.ROOT, "  (%.2f,%.2f) نوع %X  استرجاع %d  صوت %d  مايك %d", e.getX() / w, e.getY() / h, dg.lastType, dg.reclaims, dg.audioPackets, dg.micPackets)); }, 150);
         }
     }
 
@@ -747,6 +749,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             else if (cs <= 1.01f) prefs.edit().putFloat("cpScale", 1.5f).putInt("cpDpi", 160).apply();
             else prefs.edit().putFloat("cpScale", 1.0f).putInt("cpDpi", 160).apply();
         }, dlg));
+        float mg = prefs.getFloat("micGain", 2.0f);
+        v.addView(setRow(t("حساسية المايك: ", "Mic gain: ") + "×" + (int) mg, () ->
+                prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply(), dlg));
         v.addView(setRow(t("⟳ تحديث التطبيق", "⟳ Update app"), () ->
                 startActivity(new Intent(this, MainActivity.class).putExtra("update", true)), dlg));
         v.addView(setRow(t("🔧 أدوات الفحص", "🔧 Diagnostics"), () ->
