@@ -1152,7 +1152,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         int vc = 0;
         try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
         v.addView(sRow(dlg, "⟳", t("تحديث التطبيق", "Update app"), t("يحتاج إنترنت (نقطة اتصال الجوال)", "Needs internet (phone hotspot)"), t("النسخة ", "v") + vc,
-                () -> startActivity(new Intent(this, MainActivity.class).putExtra("update", true))));
+                this::updateDialog));
         v.addView(sRow(dlg, "🔧", t("أدوات الفحص", "Diagnostics"), null, "", () -> startActivity(new Intent(this, MainActivity.class))));
 
         dlg.setContentView(root);
@@ -1163,6 +1163,56 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             w.setLayout(Math.min(dp(820), getResources().getDisplayMetrics().widthPixels - dp(80)),
                     getResources().getDisplayMetrics().heightPixels - dp(90));
         }
+    }
+
+    /** نافذة التحديث داخل قمبر قمر: حالة ونسبة التنزيل، بدون الانتقال لشاشة الفحص. */
+    private void updateDialog() {
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        v.setBackground(outlined(dark ? 0xF20B0F1A : 0xF7FFFFFF, cAccent, 26));
+        v.setPadding(dp(32), dp(26), dp(32), dp(22));
+        v.addView(text("⟳  " + t("تحديث قمبر قمر", "Update Gambar Gamar"), 26, cText, true));
+        int vc = 0;
+        try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
+        TextView cur = text(t("النسخة الحالية ", "Current version ") + vc, 15, cSub, false);
+        cur.setPadding(0, dp(4), 0, dp(18));
+        v.addView(cur);
+        TextView st = text(t("أبحث عن تحديث…", "Checking…"), 19, cText, false);
+        v.addView(st);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        pb.setIndeterminate(true);
+        pb.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        pl.setMargins(0, dp(14), 0, dp(4));
+        v.addView(pb, pl);
+        TextView pct = text("", 14, cSub, false);
+        v.addView(pct);
+        TextView close = text(t("إغلاق", "Close"), 18, 0xFF141821, true);
+        close.setBackground(round(cAccent, 16));
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(30), dp(12), dp(30), dp(12));
+        close.setOnClickListener(x -> dlg.dismiss());
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cl.gravity = Gravity.END;
+        cl.setMargins(0, dp(18), 0, 0);
+        v.addView(close, cl);
+        dlg.setContentView(v);
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            dlg.getWindow().setLayout(Math.min(dp(640), getResources().getDisplayMetrics().widthPixels - dp(80)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        Updater.start(this, (s, p, done) -> ui.post(() -> {
+            st.setText(s);
+            st.setTextColor(s.startsWith("✗") ? cRed : s.startsWith("✓") ? cGreen : cText);
+            pb.setIndeterminate(p < 0 && !done);
+            if (p >= 0) { pb.setProgress(p); pct.setText(p + "%"); }
+            if (done && p < 0) pb.setVisibility(View.INVISIBLE);
+        }));
     }
 
     private String onOff(boolean b) { return b ? t("شغّال", "On") : t("طافي", "Off"); }

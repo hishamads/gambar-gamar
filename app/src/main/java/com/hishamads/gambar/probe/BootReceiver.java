@@ -15,6 +15,14 @@ public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         FloatingButtonService.send(c, FloatingButtonService.ACTION_SHOW);
         String a = i.getAction();
+        // بعد التحديث: نرجّع قمبر قمر على طول بدل ما تبقى الشاشة على تطبيق السيارة.
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
+            try {
+                c.startActivity(new Intent(c, DashboardActivity.class).putExtra("autoCarplay", true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } catch (Throwable ignored) { }
+            return;
+        }
         boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.QUICKBOOT_POWERON".equals(a);
         if (!boot || !c.getSharedPreferences("gambar", Context.MODE_PRIVATE).getBoolean("autoCarplay", true)) return;
         try {
