@@ -475,7 +475,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             int w = Math.round(cpView.getWidth() * sc) & ~1, h = Math.round(cpView.getHeight() * sc) & ~1;
             st.setDefaultBufferSize(w, h);
             dongle = new CarlinkDongle(this, w, h, prefs.getInt("cpDpi", 160), new CarlinkDongle.Ui() {
-                @Override public void status(String s) { ui.post(() -> { if (!s.isEmpty()) carplayStatus.setText(s); }); }
+                @Override public void status(String s) {
+                    ui.post(() -> {
+                        if (!s.isEmpty()) carplayStatus.setText(s);
+                        // لو انقطع والنافذة ما زالت على CarPlay: نعيد الاتصال تلقائياً.
+                        if (s.startsWith("انقطع") && "carplay".equals(paneMode)) {
+                            cpOverlay.setVisibility(View.VISIBLE);
+                            carplayStatus.setText("انقطع الاتصال… أعيد الاتصال");
+                            ui.postDelayed(() -> { if ("carplay".equals(paneMode)) { dongle = null; startInWindow(); } }, 2500);
+                        }
+                    });
+                }
                 @Override public void videoStarted() { ui.post(() -> { if ("carplay".equals(paneMode)) cpOverlay.setVisibility(View.GONE); }); }
             });
             dongle.start(new android.view.Surface(st));

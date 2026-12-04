@@ -148,9 +148,11 @@ public class CarlinkDongle {
         byte[] head = new byte[16];
         int errors = 0;
         while (running) {
-            if (!readFully(head, 16)) { if (++errors > 30) break; continue; }
+            // انتهاء المهلة بدون بيانات طبيعي (الجوال ساكت أو الصورة ثابتة)، فما نعدّه خطأ.
+            // نوقف فقط لو انفصل الدنقل فعلاً، أو تكررت بيانات فاسدة.
+            if (!readFully(head, 16)) { if (find(ctx) == null) break; continue; }
             ByteBuffer h = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
-            if (h.getInt(0) != MAGIC) { if (++errors > 30) break; continue; }
+            if (h.getInt(0) != MAGIC) { if (++errors > 200) break; continue; }
             int len = h.getInt(4), type = h.getInt(8);
             errors = 0;
             byte[] data = null;
