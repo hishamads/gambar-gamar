@@ -131,7 +131,7 @@ public class CarlinkDongle {
         command(1000);   // wifiEnable
         command(25);     // wifi 5G
         command(7);      // mic من السيارة
-        command(22);     // الصوت يروح من الجوال للسيارة مباشرة (بلوتوث)، المرحلة 1 بدون صوت من الدنقل
+        command(23);     // الصوت يجي من الدنقل ونشغّله نحن (البلوتوث المباشر ما يوصل مع CarPlay اللاسلكي)
         new Thread(() -> { sleep(1000); command(1002); }, "carlink-wifi").start(); // wifiConnect
     }
 
@@ -178,6 +178,7 @@ public class CarlinkDongle {
             }
             case T_UNPLUGGED: ui.status("الجوال انفصل"); break;
             case T_VIDEO: if (d != null && d.length > 20) video(d); break;
+            case T_AUDIO: if (d != null && d.length > 12) audio(d); break;
             case T_OPEN: ui.status("الدنقل جاهز… أنتظر الجوال"); break;
             default: break;
         }
@@ -214,6 +215,59 @@ public class CarlinkDongle {
         }
     }
 
+    // ---------- الصوت ----------
+    // نوع الترميز ← (التردد، القنوات). PCM 16-bit little-endian.
+    private static final int[][] DECODE = {{0, 0}, {44100, 2}, {44100, 2}, {8000, 1}, {48000, 2}, {16000, 1}, {24000, 1}, {16000, 2}};
+    private final java.util.Map<Integer, android.media.AudioTrack> tracks = new java.util.HashMap<>();
+    private boolean focus;
+    public volatile int audioPackets;
+
+    private void audio(byte[] d) {
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        int decode = b.getInt(0), audioType = b.getInt(8);
+        int n = d.length - 12;
+        if (n <= 4) return; // أوامر بدء/إيقاف وتغيير مستوى الصوت، نتجاهلها حالياً
+        if (decode < 1 || decode >= DECODE.length) return;
+        audioPackets++;
+        int key = decode * 100 + audioType;
+        android.media.AudioTrack t = tracks.get(key);
+        if (t == null) {
+            int rate = DECODE[decode][0];
+            int ch = DECODE[decode][1] == 2 ? android.media.AudioFormat.CHANNEL_OUT_STEREO : android.media.AudioFormat.CHANNEL_OUT_MONO;
+            int min = android.media.AudioTrack.getMinBufferSize(rate, ch, android.media.AudioFormat.ENCODING_PCM_16BIT);
+            int usage = audioType == 2 ? android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+                    : decode == 3 || decode == 5 ? android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION
+                    : android.media.AudioAttributes.USAGE_MEDIA;
+            t = new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(usage)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setAudioFormat(new android.media.AudioFormat.Builder().setSampleRate(rate).setChannelMask(ch)
+                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(Math.max(min * 4, rate * DECODE[decode][1] * 2 / 2))
+                    .setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
+            t.play();
+            tracks.put(key, t);
+            if (!focus) {
+                focus = true;
+                try {
+                    android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                    am.requestAudioFocus(null, android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.AUDIOFOCUS_GAIN);
+                } catch (Throwable ignored) { }
+            }
+        }
+        // كتابة بدون انتظار، حتى ما يتأخر استقبال الصورة واللمس
+        t.write(d, 12, n & ~1, android.media.AudioTrack.WRITE_NON_BLOCKING);
+    }
+
+    private void releaseAudio() {
+        for (android.media.AudioTrack t : tracks.values()) { try { t.stop(); t.release(); } catch (Throwable ignored) { } }
+        tracks.clear();
+        if (focus) {
+            focus = false;
+            try { ((android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE)).abandonAudioFocus(null); } catch (Throwable ignored) { }
+        }
+    }
+
     /** اللمس: x و y من 0 إلى 1. الأنواع: 14 ضغط، 15 سحب، 16 رفع. */
     public void touch(float x, float y, int action) {
         if (!running) return;
@@ -227,6 +281,7 @@ public class CarlinkDongle {
     public void stop() {
         running = false;
         releaseCodec();
+        releaseAudio();
         try { if (conn != null) { conn.releaseInterface(itf); conn.close(); } } catch (Throwable ignored) { }
         conn = null;
     }

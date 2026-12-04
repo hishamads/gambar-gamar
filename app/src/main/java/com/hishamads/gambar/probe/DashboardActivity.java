@@ -569,7 +569,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (a == 16 && prefs.getBoolean("touchDiag", true)) {
             final CarlinkDongle dg = dongle;
             ui.postDelayed(() -> { if (dg != null) paneClose.setText(t("✕  إغلاق", "✕  Close") + "   لمس ✓" + dg.touchOk + " ✗" + dg.touchFail
-                    + String.format(Locale.ROOT, "  (%.2f,%.2f) نوع %X  استرجاع %d", e.getX() / w, e.getY() / h, dg.lastType, dg.reclaims)); }, 150);
+                    + String.format(Locale.ROOT, "  (%.2f,%.2f) نوع %X  استرجاع %d  صوت %d", e.getX() / w, e.getY() / h, dg.lastType, dg.reclaims, dg.audioPackets)); }, 150);
         }
     }
 
