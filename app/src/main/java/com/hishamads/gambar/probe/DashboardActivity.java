@@ -340,7 +340,16 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         main.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        FrameLayout hero = new FrameLayout(this);
+        FrameLayout hero = new FrameLayout(this) {
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+                return carplayActive();
+            }
+            @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+                if (!carplayActive()) return super.onTouchEvent(e);
+                forwardTouch(e, getWidth(), getHeight());
+                return true;
+            }
+        };
         GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{0x66101626, 0x99070A12} : new int[]{0xCCFFFFFF, 0xCCE9EDF4});
         hg.setCornerRadius(dp(26));
@@ -352,14 +361,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cpView = new android.view.TextureView(this);
         cpView.setVisibility(View.INVISIBLE);
         hero.addView(cpView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        cpView.setOnTouchListener((v, e) -> {
-            if (dongle == null || !dongle.isRunning()) return false;
-            int act = e.getActionMasked();
-            int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
-                    : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
-            if (a > 0) dongle.touch(e.getX() / v.getWidth(), e.getY() / v.getHeight(), a);
-            return true;
-        });
+
 
         cpOverlay = new LinearLayout(this);
         cpOverlay.setOrientation(LinearLayout.VERTICAL);
@@ -543,6 +545,18 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     // ---------- ملك الصحراء داخل النافذة ----------
+
+    /** اللمس يروح لـ CarPlay لما يكون هو المعروض في النافذة، حتى لو فيه شيء مخفي فوقه. */
+    private boolean carplayActive() {
+        return "carplay".equals(paneMode) && dongle != null && dongle.isRunning();
+    }
+
+    private void forwardTouch(android.view.MotionEvent e, int w, int h) {
+        int act = e.getActionMasked();
+        int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
+                : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
+        if (a > 0 && w > 0 && h > 0) dongle.touch(e.getX() / w, e.getY() / h, a);
+    }
 
     private void hideAllPanes() {
         cpView.setVisibility(View.INVISIBLE);

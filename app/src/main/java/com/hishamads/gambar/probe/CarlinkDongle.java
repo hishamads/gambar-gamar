@@ -50,6 +50,7 @@ public class CarlinkDongle {
     private int codecW, codecH;
     private long pts;
     private final int width, height;
+    private final java.util.concurrent.ExecutorService touchExec = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     public CarlinkDongle(Context ctx, int width, int height, Ui ui) {
         this.ctx = ctx.getApplicationContext();
@@ -208,7 +209,7 @@ public class CarlinkDongle {
         if (!running) return;
         ByteBuffer t = le(16);
         t.putInt(action).putInt(clamp(x)).putInt(clamp(y)).putInt(0);
-        new Thread(() -> send(T_TOUCH, t.array())).start();
+        touchExec.execute(() -> send(T_TOUCH, t.array()));
     }
 
     private static int clamp(float v) { return Math.max(0, Math.min(10000, Math.round(v * 10000))); }
