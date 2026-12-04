@@ -8,7 +8,7 @@ import android.content.Intent;
 import android.os.SystemClock;
 
 /**
- * بعد تشغيل الشاشة: يُظهر الزر العائم، ويفتح CarPlay مرة وحدة فقط (لو الخيار شغّال).
+ * بعد تشغيل الشاشة: يُظهر الزر العائم، ويفتح قمبر قمر مع CarPlay داخل النافذة (لو الخيار شغّال).
  * لو قفلته بعدها يبقى مقفولاً حتى تفتحه أنت.
  */
 public class BootReceiver extends BroadcastReceiver {
@@ -18,12 +18,11 @@ public class BootReceiver extends BroadcastReceiver {
         boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.QUICKBOOT_POWERON".equals(a);
         if (!boot || !c.getSharedPreferences("gambar", Context.MODE_PRIVATE).getBoolean("autoCarplay", true)) return;
         try {
-            Intent ak = c.getPackageManager().getLaunchIntentForPackage(DashboardActivity.AUTOKIT);
-            if (ak == null) return;
-            ak.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            PendingIntent pi = PendingIntent.getActivity(c, 11, ak, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent d = new Intent(c, DashboardActivity.class).putExtra("autoCarplay", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(c, 11, d, PendingIntent.FLAG_UPDATE_CURRENT);
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-            am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 12000, pi);
+            am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 10000, pi);
         } catch (Throwable ignored) { }
     }
 }

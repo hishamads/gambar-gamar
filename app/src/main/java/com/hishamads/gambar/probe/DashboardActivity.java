@@ -94,6 +94,21 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         car.start();
         build();
         tick();
+        handleAuto(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        handleAuto(i);
+    }
+
+    /** تشغيل تلقائي: مع تشغيل السيارة أو توصيل الدنقل يفتح CarPlay داخل النافذة. */
+    private void handleAuto(Intent i) {
+        if (i == null || !i.getBooleanExtra("autoCarplay", false)) return;
+        i.removeExtra("autoCarplay");
+        if (!prefs.getBoolean("autoCarplay", true)) return;
+        ui.postDelayed(() -> { if (!"carplay".equals(paneMode)) showCarPlayPane(); }, 800);
     }
 
     @Override protected void onResume() {
@@ -568,7 +583,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
                 : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
         if (a > 0 && w > 0 && h > 0) dongle.touch(e.getX() / w, e.getY() / h, a);
-        if (a == 16 && prefs.getBoolean("touchDiag", true)) {
+        if (a == 16 && prefs.getBoolean("touchDiag", false)) {
             final CarlinkDongle dg = dongle;
             ui.postDelayed(() -> { if (dg != null) paneClose.setText(t("✕  إغلاق", "✕  Close") + "   لمس ✓" + dg.touchOk + " ✗" + dg.touchFail
                     + String.format(Locale.ROOT, "  مايك %d  صوت: %s", dg.micPackets, dg.audioStats())); }, 150);
@@ -733,7 +748,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(setRow(t("اللغة: العربية", "Language: English"), () ->
                 prefs.edit().putString("lang", en() ? "ar" : "en").apply(), dlg));
         boolean auto = prefs.getBoolean("autoCarplay", true);
-        v.addView(setRow(t("فتح CarPlay تلقائياً أول مرة بعد التشغيل: ", "Open CarPlay once after start: ") + (auto ? t("شغّال", "On") : t("طافي", "Off")), () ->
+        v.addView(setRow(t("CarPlay داخل النافذة تلقائياً مع تشغيل السيارة: ", "Auto-start CarPlay in window: ") + (auto ? t("شغّال", "On") : t("طافي", "Off")), () ->
                 prefs.edit().putBoolean("autoCarplay", !auto).apply(), dlg));
         boolean fl = FloatingButtonService.isEnabled(this);
         v.addView(setRow(t("الزر العائم: ", "Floating button: ") + (fl ? t("شغّال", "On") : t("طافي", "Off")), () -> {
