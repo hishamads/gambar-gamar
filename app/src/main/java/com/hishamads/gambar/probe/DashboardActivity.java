@@ -703,6 +703,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private TextView srcCp, srcBt, mediaDiag;
     private boolean btPaused;
+    private BtMusic bt;
     private TextView coverText;
 
     private boolean srcIsCp() { return !"bt".equals(prefs.getString("mediaSrc", "carplay")); }
@@ -741,6 +742,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             else startCarPlayBg();
             return;
         }
+        // أولاً: خدمة البلوتوث في السيارة نفسها.
+        if (bt == null) bt = new BtMusic(this);
+        boolean done = code == KeyEvent.KEYCODE_MEDIA_NEXT ? bt.next() : code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? bt.prev() : bt.playPause(!btPaused);
+        if (done) { if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) btPaused = !btPaused; showMedia(); return; }
         // مشغّل البلوتوث في السيارة ما يفهم «تشغيل/إيقاف» بزر واحد، فنبدّل بين إيقاف وتشغيل.
         if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { btPaused = !btPaused; code = btPaused ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY; }
         final int kc = code;
@@ -807,7 +812,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaProg.setVisibility(prog ? View.VISIBLE : View.INVISIBLE);
         mediaProg.setProgress(prog ? (int) Math.min(1000, pos * 1000 / songDur) : 0);
         mediaTime.setText(prog ? mmss(pos) + "  /  " + mmss(songDur) : "");
-        if (mediaDiag != null) mediaDiag.setText(dongle != null && dongle.isRunning()
+        if (!sel && bt == null) { bt = new BtMusic(this); bt.connect(); }
+        if (mediaDiag != null) mediaDiag.setText(!sel ? bt.info : dongle != null && dongle.isRunning()
                 ? "CarPlay ✓  info " + dongle.mediaMsgs + "  cover " + dongle.coverMsgs + "  cmd " + dongle.lastCmd
                 : "CarPlay ✗");
     }

@@ -1,0 +1,81 @@
+package com.hishamads.gambar.probe;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.IBinder;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * التحكم بأغاني البلوتوث عن طريق خدمة البلوتوث في السيارة (IBtCtrlInterface).
+ * أسماء الدوال غير معروفة مسبقاً، فنختارها بالاسم (next / prev / play / pause).
+ */
+public class BtMusic {
+    private static final String ITF = "com.zhonghong.bluetooth.aidl.IBtCtrlInterface";
+    private final Context ctx;
+    private Object svc;
+    private Method mNext, mPrev, mToggle, mPlay, mPause;
+    public volatile String info = "BT: …";
+    private boolean binding;
+
+    public BtMusic(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+
+    public void connect() {
+        if (svc != null || binding) return;
+        binding = true;
+        try {
+            Intent i = new Intent().setComponent(new ComponentName("com.zhonghong.bluetooth", "com.zhonghong.bluetooth.service.BtService"));
+            boolean ok = ctx.bindService(i, new ServiceConnection() {
+                @Override public void onServiceConnected(ComponentName n, IBinder b) { setup(b); binding = false; }
+                @Override public void onServiceDisconnected(ComponentName n) { svc = null; binding = false; info = "BT: انقطع"; }
+            }, Context.BIND_AUTO_CREATE);
+            if (!ok) { info = "BT: رفض الاتصال"; binding = false; }
+        } catch (Throwable e) { info = "BT: " + e.getClass().getSimpleName(); binding = false; }
+    }
+
+    private void setup(IBinder b) {
+        for (String pkg : new String[]{"com.zhonghong.bluetooth", "com.zhonghong.launcher"}) {
+            try {
+                ClassLoader cl = ctx.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY).getClassLoader();
+                Class<?> itf = cl.loadClass(ITF);
+                svc = cl.loadClass(ITF + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+                List<String> music = new ArrayList<>();
+                for (Method m : itf.getMethods()) {
+                    String n = m.getName().toLowerCase(Locale.ROOT);
+                    boolean noArg = m.getParameterTypes().length == 0;
+                    if (n.contains("music") || n.contains("avrcp") || n.contains("play") || n.contains("next") || n.contains("prev") || n.contains("pause"))
+                        music.add(m.getName() + (noArg ? "" : "(" + m.getParameterTypes().length + ")"));
+                    if (!noArg || n.startsWith("get") || n.startsWith("is") || n.startsWith("set") || n.contains("call") || n.contains("dial")) continue;
+                    if (n.contains("next") && mNext == null) mNext = m;
+                    else if ((n.contains("prev") || n.contains("last") || n.contains("pre")) && mPrev == null) mPrev = m;
+                    else if ((n.contains("playpause") || n.contains("toggle") || n.contains("play_pause")) && mToggle == null) mToggle = m;
+                    else if (n.contains("pause") && mPause == null) mPause = m;
+                    else if (n.contains("play") && mPlay == null) mPlay = m;
+                }
+                info = "BT ✓ " + (music.isEmpty() ? "لا دوال" : android.text.TextUtils.join(" ", music));
+                return;
+            } catch (Throwable e) {
+                info = "BT ✗ " + pkg + ": " + (e.getCause() != null ? e.getCause() : e).getClass().getSimpleName();
+            }
+        }
+    }
+
+    private boolean call(Method m) {
+        if (svc == null || m == null) return false;
+        try { m.invoke(svc); return true; } catch (Throwable e) { info = "BT ✗ " + m.getName() + ": " + (e.getCause() != null ? e.getCause() : e).getClass().getSimpleName(); return false; }
+    }
+
+    public boolean next() { connect(); return call(mNext); }
+    public boolean prev() { connect(); return call(mPrev); }
+    /** paused = الحالة المطلوبة بعد الضغط. */
+    public boolean playPause(boolean pause) {
+        connect();
+        if (mToggle != null) return call(mToggle);
+        return call(pause ? mPause : mPlay);
+    }
+}
