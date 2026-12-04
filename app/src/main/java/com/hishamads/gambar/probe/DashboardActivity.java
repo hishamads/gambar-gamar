@@ -140,14 +140,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (!d.connected) {
             chips.addView(chip(t("بيانات السيارة غير متصلة", "Car data offline"), false));
         } else {
-            chips.addView(chip(d.doorOpen ? t("الباب مفتوح", "Door open") : t("الأبواب مسكّرة", "Doors closed"), d.doorOpen));
             chips.addView(chip(d.windowOpen() ? t("النافذة مفتوحة", "Window open") : t("النوافذ مسكّرة", "Windows closed"), d.windowOpen()));
             chips.addView(chip(d.sunroofOpen() ? t("فتحة السقف مفتوحة", "Sunroof open") : t("فتحة السقف مسكّرة", "Sunroof closed"), d.sunroofOpen()));
             chips.addView(chip(d.ventOn ? t("تهوية المقعد شغّالة", "Seat vent on") : t("تهوية المقعد مطفية", "Seat vent off"), false));
             if (d.brake) chips.addView(chip(t("الفرامل مضغوطة", "Brake pressed"), false));
         }
         List<String> warn = new ArrayList<>();
-        if (d.doorOpen) warn.add(t("الباب", "door"));
         if (d.windowOpen()) warn.add(t("النافذة", "window"));
         if (d.sunroofOpen()) warn.add(t("فتحة السقف", "sunroof"));
         if (warn.isEmpty()) alertBox.setVisibility(View.GONE);
