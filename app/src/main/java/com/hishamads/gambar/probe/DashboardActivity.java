@@ -62,7 +62,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     // ---------- theme & language ----------
 
     private boolean dark;
-    private int cBg, cCard, cCard2, cText, cSub, cAccent, cRed, cGreen;
+    private int cBg, cCard, cCard2, cText, cSub, cAccent, cRed, cGreen, cBlue;
 
     private boolean en() { return "en".equals(prefs.getString("lang", "ar")); }
     private String t(String ar, String en) { return en() ? en : ar; }
@@ -71,11 +71,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         String mode = prefs.getString("theme", "auto");
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         dark = "dark".equals(mode) || ("auto".equals(mode) && (h >= 18 || h < 6));
+        // ألوان واجهة السيارة: سماء كحلية، برتقالي متوهج، وأزرق سماوي.
         if (dark) {
-            cBg = 0xFF0A0D13; cCard = 0xFF151B26; cCard2 = 0xFF1D2533; cText = 0xFFF4F1EA; cSub = 0xFF97A0AE; cAccent = 0xFFE8B85C;
+            cBg = 0xFF070A14; cCard = 0xB30E121C; cCard2 = 0xCC181D2A; cText = 0xFFFFFFFF; cSub = 0xFFA9B0BE; cAccent = 0xFFF39A2E;
         } else {
-            cBg = 0xFFF2EEE6; cCard = 0xFFFFFFFF; cCard2 = 0xFFF7F3EA; cText = 0xFF1B1F27; cSub = 0xFF5D6573; cAccent = 0xFFB07F22;
+            cBg = 0xFFEDEFF4; cCard = 0xF2FFFFFF; cCard2 = 0xFFF1F3F8; cText = 0xFF141821; cSub = 0xFF5D6573; cAccent = 0xFFE0861C;
         }
+        cBlue = dark ? 0xFF5AA8FF : 0xFF2F7DE0;
         cRed = 0xFFE5534B; cGreen = 0xFF3FB97A;
     }
 
@@ -187,10 +189,16 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         return tv;
     }
 
+    private GradientDrawable outlined(int fill, int stroke, int radius) {
+        GradientDrawable g = round(fill, radius);
+        g.setStroke(dp(2), stroke);
+        return g;
+    }
+
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(cCard, 22));
+        c.setBackground(outlined(cCard, cAccent, 22));
         c.setPadding(dp(20), dp(16), dp(20), dp(16));
         c.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         if (title != null) {
@@ -206,7 +214,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.setOrientation(LinearLayout.VERTICAL);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, dp(12), 0, dp(12));
-        v.setBackground(round(cCard2, 18));
+        v.setBackground(outlined(cCard, dark ? 0x40FFFFFF : 0x22000000, 18));
         TextView i = text(icon, 24, cText, false);
         i.setGravity(Gravity.CENTER);
         TextView tl = text(label, 10, cSub, false);
@@ -224,6 +232,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         TextView tv = text(s, 22, cText, true);
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(round(cCard2, 18));
+        tv.setTextColor(cAccent);
         tv.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(64), 1f);
         p.setMargins(dp(4), 0, dp(4), 0);
@@ -240,7 +249,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
 
         FrameLayout rootFrame = new FrameLayout(this);
-        rootFrame.setBackgroundColor(cBg);
+        if (dark) rootFrame.setBackground(new Starfield());
+        else rootFrame.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6F7FA, 0xFFE3E7EF}));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
@@ -283,7 +293,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         top.setPadding(dp(6), 0, dp(6), dp(12));
-        clock = text("", 44, cText, true);
+        clock = text("", 50, cText, false);
+        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         date = text("", 17, cSub, false);
         date.setPadding(dp(14), dp(14), 0, 0);
         top.addView(clock);
@@ -330,9 +341,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         main.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout hero = new FrameLayout(this);
-        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xFF1A2333, 0xFF0F141D} : new int[]{0xFFFFFFFF, 0xFFEDE6D6});
+        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0x66101626, 0x99070A12} : new int[]{0xCCFFFFFF, 0xCCE9EDF4});
         hg.setCornerRadius(dp(26));
+        hg.setStroke(dp(2), cBlue);
         hero.setBackground(hg);
         hero.setClipToOutline(true);
 
@@ -352,13 +364,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cpOverlay = new LinearLayout(this);
         cpOverlay.setOrientation(LinearLayout.VERTICAL);
         cpOverlay.setGravity(Gravity.CENTER);
-        TextView hIcon = text("☾", 84, cAccent, true);
-        hIcon.setGravity(Gravity.CENTER);
-        TextView hTitle = text(t("قمبر قمر", "Gambar Gamar"), 40, cText, true);
+        android.widget.ImageView hIcon = new android.widget.ImageView(this);
+        hIcon.setImageDrawable(carImage());
+        hIcon.setAdjustViewBounds(true);
+        hIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        hIcon.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        hIcon.setPadding(dp(30), dp(30), dp(30), 0);
+        TextView hTitle = text("☾  " + t("قمبر قمر", "Gambar Gamar"), 26, cAccent, true);
         hTitle.setGravity(Gravity.CENTER);
         carplayStatus = text(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"), 17, cSub, false);
         carplayStatus.setGravity(Gravity.CENTER);
-        carplayStatus.setPadding(dp(30), dp(10), dp(30), dp(16));
+        carplayStatus.setPadding(dp(30), dp(6), dp(30), dp(26));
         cpOverlay.addView(hIcon);
         cpOverlay.addView(hTitle);
         cpOverlay.addView(carplayStatus);
@@ -413,6 +429,30 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         Locale loc = en() ? Locale.ENGLISH : new Locale("ar");
         clock.setText(new SimpleDateFormat("h:mm", Locale.ENGLISH).format(new Date()));
         date.setText(new SimpleDateFormat("EEEE d MMMM", loc).format(new Date()));
+    }
+
+    /** صورة السيارة: من واجهة السيارة نفسها لو وُجدت، وإلا الصورة المرفقة مع التطبيق. */
+    private android.graphics.drawable.Drawable carImage() {
+        try {
+            Context lc = createPackageContext("com.zhonghong.launcher", Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+            android.graphics.drawable.Drawable best = null;
+            int bestArea = 0;
+            for (String kind : new String[]{"drawable", "mipmap"}) {
+                Class<?> r;
+                try { r = lc.getClassLoader().loadClass("com.zhonghong.launcher.R$" + kind); } catch (Throwable e) { continue; }
+                for (java.lang.reflect.Field fd : r.getFields()) {
+                    String n = fd.getName().toLowerCase(Locale.ROOT);
+                    if (!(n.contains("car") || n.contains("vehicle") || n.contains("gs8"))) continue;
+                    try {
+                        android.graphics.drawable.Drawable d = lc.getResources().getDrawable(fd.getInt(null), null);
+                        int a = d.getIntrinsicWidth() * d.getIntrinsicHeight();
+                        if (d.getIntrinsicWidth() >= 600 && a > bestArea) { best = d; bestArea = a; }
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (best != null) return best;
+        } catch (Throwable ignored) { }
+        return getResources().getDrawable(R.drawable.car_fallback, null);
     }
 
     // ---------- actions ----------
