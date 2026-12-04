@@ -94,6 +94,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         car.start();
         build();
         tick();
+        mediaTick();
+        // يتحدّث شريط الصوت لو تغيّر من أزرار الدركسون أو من مكان ثاني.
+        try {
+            registerReceiver(volRx, new android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
+        } catch (Throwable ignored) { }
         handleAuto(getIntent());
     }
 
@@ -125,6 +130,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         resumed = false;
         if (FloatingButtonService.isEnabled(this) && FloatingButtonService.canShow(this))
             FloatingButtonService.send(this, FloatingButtonService.ACTION_SHOW);
+    }
+
+    private final android.content.BroadcastReceiver volRx = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { showVolume(); }
+    };
+
+    private void mediaTick() {
+        showMedia();
+        ui.postDelayed(this::mediaTick, 1000);
     }
 
     private void tick() {
@@ -416,14 +430,76 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cs.addView(chips);
         c1.addView(cs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // البطاقة 2: الوسائط
-        LinearLayout c2 = card(t("الوسائط (بلوتوث السيارة)", "Media (car Bluetooth)"));
+        // البطاقة 2: الوسائط والصوت
+        LinearLayout c2 = card(null);
+        mediaSrc = text("", 14, cSub, true);
+        mediaSrc.setPadding(0, 0, 0, dp(10));
+        c2.addView(mediaSrc);
+        LinearLayout now = new LinearLayout(this);
+        now.setGravity(Gravity.CENTER_VERTICAL);
+        mediaCover = new android.widget.ImageView(this);
+        mediaCover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        mediaCover.setBackground(round(cCard2, 14));
+        mediaCover.setClipToOutline(true);
+        now.addView(mediaCover, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        LinearLayout ttl = new LinearLayout(this);
+        ttl.setOrientation(LinearLayout.VERTICAL);
+        ttl.setPadding(dp(14), 0, dp(4), 0);
+        mediaTitle = text("", 19, cText, true);
+        mediaTitle.setSingleLine(true);
+        mediaTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mediaArtist = text("", 15, cSub, false);
+        mediaArtist.setSingleLine(true);
+        mediaArtist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ttl.addView(mediaTitle);
+        ttl.addView(mediaArtist);
+        now.addView(ttl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        c2.addView(now);
+        mediaProg = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        mediaProg.setMax(1000);
+        mediaProg.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        mediaProg.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(cSub & 0x44FFFFFF));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+        pp.setMargins(0, dp(12), 0, 0);
+        c2.addView(mediaProg, pp);
+        mediaTime = text("", 12, cSub, false);
+        mediaTime.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        mediaTime.setPadding(0, dp(4), 0, dp(10));
+        c2.addView(mediaTime);
         LinearLayout keys = new LinearLayout(this);
         keys.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         keys.addView(pill("⏮", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)));
         keys.addView(pill("⏯", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)));
         keys.addView(pill("⏭", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)));
         c2.addView(keys);
+
+        // التحكم بالصوت
+        LinearLayout vol = new LinearLayout(this);
+        vol.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        vol.setGravity(Gravity.CENTER_VERTICAL);
+        vol.setPadding(0, dp(16), 0, 0);
+        vol.addView(volKey("−", -1));
+        volBar = new android.widget.SeekBar(this);
+        volBar.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        volBar.setThumbTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        volBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(cSub & 0x55FFFFFF));
+        volBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean user) {
+                if (!user) return;
+                try { audio().setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); } catch (Throwable ignored) { }
+                showVolume();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        vol.addView(volBar, new LinearLayout.LayoutParams(0, dp(56), 1f));
+        vol.addView(volKey("+", 1));
+        c2.addView(vol);
+        volText = text("", 13, cSub, false);
+        volText.setGravity(Gravity.CENTER);
+        c2.addView(volText);
+        showVolume();
+        showMedia();
 
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.6f);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -507,6 +583,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     });
                 }
                 @Override public void videoStarted() { ui.post(() -> { if ("carplay".equals(paneMode)) cpOverlay.setVisibility(View.GONE); }); }
+                @Override public void media(String json) { ui.post(() -> onMediaJson(json)); }
+                @Override public void cover(byte[] jpeg) {
+                    android.graphics.Bitmap bm = null;
+                    try { bm = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length); } catch (Throwable ignored) { }
+                    final android.graphics.Bitmap b = bm;
+                    if (b != null) ui.post(() -> { songCover = b; showMedia(); });
+                }
             });
             dongle.start(new android.view.Surface(st));
         });
@@ -519,6 +602,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     @Override protected void onDestroy() {
+        try { unregisterReceiver(volRx); } catch (Throwable ignored) { }
         if (dongle != null) dongle.stop();
         super.onDestroy();
     }
@@ -568,10 +652,81 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     .setPositiveButton(t("تم", "OK"), null).show();
     }
 
+    private TextView mediaSrc, mediaTitle, mediaArtist, mediaTime, volText;
+    private android.widget.ImageView mediaCover;
+    private android.widget.ProgressBar mediaProg;
+    private android.widget.SeekBar volBar;
+    private String songName = "", songArtist = "";
+    private long songDur, songPos, songPosAt;
+    private android.graphics.Bitmap songCover;
+
+    private AudioManager audio() { return (AudioManager) getSystemService(Context.AUDIO_SERVICE); }
+
+    /** مع CarPlay الأزرار تروح للجوال عبر الدنقل، وبدونه لمشغّل السيارة (البلوتوث). */
     private void mediaKey(int code) {
-        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (dongle != null && dongle.isRunning()) {
+            dongle.mediaCommand(code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? 205 : code == KeyEvent.KEYCODE_MEDIA_NEXT ? 204 : 203);
+            return;
+        }
+        AudioManager am = audio();
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    private View volKey(String s, int dir) {
+        TextView tv = text(s, 26, cAccent, true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(round(cCard2, 16));
+        tv.setOnClickListener(v -> {
+            try { audio().adjustStreamVolume(AudioManager.STREAM_MUSIC, dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0); } catch (Throwable ignored) { }
+            showVolume();
+        });
+        tv.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(52)));
+        return tv;
+    }
+
+    private void showVolume() {
+        if (volBar == null) return;
+        try {
+            AudioManager am = audio();
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            volBar.setMax(max);
+            volBar.setProgress(v);
+            volText.setText((v == 0 ? "🔇 " : "🔊 ") + t("الصوت ", "Volume ") + v + " / " + max);
+        } catch (Throwable ignored) { }
+    }
+
+    private static String mmss(long ms) { long s = Math.max(0, ms / 1000); return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60); }
+
+    private void showMedia() {
+        if (mediaTitle == null) return;
+        boolean cp = dongle != null && dongle.isRunning();
+        mediaSrc.setText(t("الوسائط · ", "Media · ") + (cp ? "CarPlay" : t("بلوتوث السيارة", "Car Bluetooth")));
+        boolean has = cp && !songName.isEmpty();
+        mediaTitle.setText(has ? songName : t("لا يوجد تشغيل", "Nothing playing"));
+        mediaArtist.setText(has ? songArtist : "");
+        if (has && songCover != null) mediaCover.setImageBitmap(songCover);
+        else { mediaCover.setImageDrawable(null); }
+        long pos = songPos + (songPosAt > 0 ? Math.min(3000, System.currentTimeMillis() - songPosAt) : 0);
+        boolean prog = has && songDur > 0;
+        mediaProg.setVisibility(prog ? View.VISIBLE : View.INVISIBLE);
+        mediaProg.setProgress(prog ? (int) Math.min(1000, pos * 1000 / songDur) : 0);
+        mediaTime.setText(prog ? mmss(pos) + "  /  " + mmss(songDur) : "");
+    }
+
+    private void onMediaJson(String js) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(js);
+            if (o.has("MediaSongName")) {
+                String n = o.optString("MediaSongName", "");
+                if (!n.equals(songName)) songCover = null;
+                songName = n;
+            }
+            if (o.has("MediaArtistName")) songArtist = o.optString("MediaArtistName", "");
+            if (o.has("MediaSongDuration")) songDur = o.optLong("MediaSongDuration", 0);
+            if (o.has("MediaSongPlayTime")) { songPos = o.optLong("MediaSongPlayTime", 0); songPosAt = System.currentTimeMillis(); }
+        } catch (Throwable ignored) { }
+        showMedia();
     }
 
     // ---------- ملك الصحراء داخل النافذة ----------

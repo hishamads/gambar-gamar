@@ -29,6 +29,10 @@ public class CarlinkDongle {
     public interface Ui {
         void status(String s);
         void videoStarted();
+        /** معلومات الأغنية من CarPlay (JSON: MediaSongName، MediaArtistName، MediaSongDuration، MediaSongPlayTime…). */
+        void media(String json);
+        /** صورة الألبوم (JPEG). */
+        void cover(byte[] jpeg);
     }
 
     static final int VID = 0x1314;
@@ -37,7 +41,7 @@ public class CarlinkDongle {
 
     // أنواع الرسائل
     private static final int T_OPEN = 0x01, T_PLUGGED = 0x02, T_PHASE = 0x03, T_UNPLUGGED = 0x04, T_TOUCH = 0x05,
-            T_VIDEO = 0x06, T_AUDIO = 0x07, T_COMMAND = 0x08, T_BOX = 0x19, T_FILE = 0x99, T_HEARTBEAT = 0xAA;
+            T_VIDEO = 0x06, T_AUDIO = 0x07, T_COMMAND = 0x08, T_BOX = 0x19, T_MEDIA = 0x2A, T_FILE = 0x99, T_HEARTBEAT = 0xAA;
 
     private final Context ctx;
     private final Ui ui;
@@ -188,6 +192,19 @@ public class CarlinkDongle {
                 break;
             }
             case T_OPEN: ui.status("الدنقل جاهز… أنتظر الجوال"); break;
+            case T_MEDIA: {
+                // أول 4 بايت نوع المحتوى: 1 = معلومات الأغنية (نص JSON)، 3 = صورة الألبوم.
+                if (d == null || d.length < 5) break;
+                int k = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+                if (k == 1) {
+                    int n = d.length;
+                    while (n > 4 && d[n - 1] == 0) n--;
+                    try { ui.media(new String(d, 4, n - 4, "UTF-8")); } catch (Throwable ignored) { }
+                } else if (k == 3) {
+                    ui.cover(java.util.Arrays.copyOfRange(d, 4, d.length));
+                }
+                break;
+            }
             default: break;
         }
     }
@@ -370,6 +387,9 @@ public class CarlinkDongle {
     // ---------- low level ----------
 
     private static ByteBuffer le(int n) { return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN); }
+
+    /** أوامر الوسائط لـ CarPlay: 203 تشغيل/إيقاف، 204 التالي، 205 السابق. */
+    public void mediaCommand(int c) { if (running) touchExec.execute(() -> command(c)); }
 
     private void command(int c) { ByteBuffer b = le(4); b.putInt(c); send(T_COMMAND, b.array()); }
 
