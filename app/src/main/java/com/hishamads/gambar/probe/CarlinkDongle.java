@@ -259,7 +259,45 @@ public class CarlinkDongle {
         b.putInt(MAGIC).putInt(len).putInt(type).putInt(~type);
         if (payload != null) b.put(payload);
         byte[] all = b.array();
-        return c.bulkTransfer(out, all, all.length, 1000) >= 0;
+        boolean ok = c.bulkTransfer(out, all, all.length, 1000) >= 0;
+        if (ok) sendFails = 0;
+        else if (++sendFails >= 4 && running && !reclaiming) {
+            reclaiming = true;
+            new Thread(this::reclaim, "carlink-reclaim").start();
+        }
+        return ok;
+    }
+
+    private volatile int sendFails;
+    private volatile boolean reclaiming;
+    public volatile int reclaims;
+
+    /**
+     * لو فشل الإرسال للدنقل (غالباً لأن Autokit رجع وسحبه): نوقف Autokit ونسترجع الدنقل ونعيد تهيئته.
+     */
+    private void reclaim() {
+        try {
+            reclaims++;
+            ui.status("الدنقل انسحب (غالباً Autokit)… أسترجعه");
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+                am.killBackgroundProcesses("cn.manstep.phonemirrorBox");
+            } catch (Throwable ignored) { }
+            UsbDeviceConnection c = conn;
+            if (c != null) {
+                try { c.releaseInterface(itf); } catch (Throwable ignored) { }
+                sleep(300);
+                if (c.claimInterface(itf, true)) {
+                    sendFails = 0;
+                    init();
+                    command(12);
+                    ui.status("");
+                }
+            }
+        } finally {
+            sleep(1500);
+            reclaiming = false;
+        }
     }
 
     private boolean readFully(byte[] buf, int len) {
