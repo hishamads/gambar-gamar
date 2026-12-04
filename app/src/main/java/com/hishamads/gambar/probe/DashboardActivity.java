@@ -253,7 +253,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(118), ViewGroup.LayoutParams.MATCH_PARENT);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(104), ViewGroup.LayoutParams.MATCH_PARENT);
 
         // المساحة الرئيسية
         LinearLayout main = new LinearLayout(this);
@@ -407,7 +407,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cards.addView(c3, p3);
 
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.55f);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 2.7f));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         if (driverLeft) { hp.setMargins(0, 0, dp(14), 0); body.addView(hero, hp); body.addView(cards, cp); }
         else { hp.setMargins(dp(14), 0, 0, 0); body.addView(cards, cp); body.addView(hero, hp); }
