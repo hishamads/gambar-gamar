@@ -470,7 +470,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         hIcon.setAdjustViewBounds(true);
         // لا نكبّر الصورة فوق مقاسها الأصلي (حتى تبقى واضحة)، ونخليها بحدود ثلثي النافذة.
         hIcon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-        hIcon.setPadding(dp(170), dp(40), dp(170), dp(10));
+        hIcon.setPadding(dp(170), dp(100), dp(170), dp(0));
         // مسرح السيارة: الصورة في النص، وضغط وحرارة كل إطار في زاويته (نفس ترتيب العدادات).
         FrameLayout stage = new FrameLayout(this);
         stage.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
