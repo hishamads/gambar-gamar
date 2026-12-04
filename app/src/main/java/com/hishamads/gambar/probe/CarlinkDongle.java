@@ -125,7 +125,7 @@ public class CarlinkDongle {
         ByteBuffer o = le(28);
         o.putInt(width).putInt(height).putInt(30).putInt(5).putInt(49152).putInt(2).putInt(2);
         send(T_OPEN, o.array());
-        sendNumber("/tmp/night_mode", 0);
+        sendNumber("/tmp/night_mode", night ? 1 : 0);
         sendNumber("/tmp/hand_drive_mode", 0);
         sendNumber("/tmp/charge_mode", 1);
         sendFile("/etc/box_name", "GambarGamar".getBytes(StandardCharsets.US_ASCII));
@@ -220,6 +220,15 @@ public class CarlinkDongle {
         pendingSurface = s;
         surfaceChanged = true;
         if (s != null && running) touchExec.execute(() -> command(12));
+    }
+
+    /** وضع CarPlay الليلي: يُرسل مع بداية الاتصال، ويتغيّر بعدها بالأمر 16 (ليلي) أو 17 (نهاري). */
+    public volatile boolean night;
+
+    public void setNight(boolean n) {
+        if (n == night) return;
+        night = n;
+        if (running) touchExec.execute(() -> command(n ? 16 : 17));
     }
 
     public int width() { return width; }

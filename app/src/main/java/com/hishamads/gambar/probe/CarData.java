@@ -32,6 +32,30 @@ public class CarData {
     public volatile String gearRaw = "";
     private volatile int raw824 = -1, raw792 = -1, raw854 = -1;
 
+    /** كل رسائل السيارة (آخر قيمة لكل رقم)، للبحث عن الإطارات. */
+    public final java.util.concurrent.ConcurrentHashMap<Integer, byte[]> all = new java.util.concurrent.ConcurrentHashMap<>();
+    /** ضغط الإطارات psi وحرارتها °م: أمامي يسار، أمامي يمين، خلفي يسار، خلفي يمين. NaN = غير معروف. */
+    public final double[] tireP = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    public final double[] tireT = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    private volatile String mapP, mapT;
+
+    /** يقرأ ربط الإطارات المحفوظ من الإعدادات ويطبقه على آخر القيم. */
+    public void reloadMaps() {
+        android.content.SharedPreferences p = ctx.getSharedPreferences("gambar", Context.MODE_PRIVATE);
+        mapP = p.getString("tireMapP", "");
+        mapT = p.getString("tireMapT", "");
+        for (java.util.Map.Entry<Integer, byte[]> e : all.entrySet()) tires(e.getKey(), e.getValue());
+        lastSig = "";
+        notifyIfChanged();
+    }
+
+    private void tires(int msg, byte[] d) {
+        double[] v = CanFinder.decode(mapP, CanFinder.PRESS, msg, d);
+        if (v != null) System.arraycopy(v, 0, tireP, 0, Math.min(4, v.length));
+        v = CanFinder.decode(mapT, CanFinder.TEMP, msg, d);
+        if (v != null) System.arraycopy(v, 0, tireT, 0, Math.min(4, v.length));
+    }
+
     private final Context ctx;
     private final Handler bg;
     private final Listener listener;
@@ -75,7 +99,8 @@ public class CarData {
             Object cb = cl.loadClass(CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, callback);
             iface.getClass().getMethod("registerCallback", cl.loadClass(CB)).invoke(iface, cb);
             connected = true;
-            for (int id = 0; id <= 64; id++) read(id);
+            reloadMaps();
+            for (int id = 0; id <= 200; id++) read(id);
             notifyIfChanged();
             bg.post(this::pulse);
         } catch (Throwable e) {
@@ -108,6 +133,8 @@ public class CarData {
     private static int b(byte[] d, int i) { return i < d.length ? d[i] & 0xff : -1; }
 
     private void apply(int msg, byte[] d) {
+        all.put(msg, d.clone());
+        tires(msg, d);
         switch (msg) {
             // البايت 4 يرمش مع لمبة الإشارة (01 ↔ 15). نعتبر الإشارة شغّالة لو رمشت خلال آخر 1.3 ثانية.
             case 669: if ((b(d, 4) & 0x14) != 0) blinkR = System.currentTimeMillis(); break;
@@ -147,7 +174,7 @@ public class CarData {
 
     private void notifyIfChanged() {
         gearRaw = String.format(Locale.ROOT, "%02X | %02X·%02X", raw854 & 0xff, raw824 & 0xff, raw792 & 0xff);
-        String sig = gearRaw + connected + gear + right + left + hazard + brake + doorOpen + ventOn + window + "/" + sunroof;
+        String sig = java.util.Arrays.toString(tireP) + java.util.Arrays.toString(tireT) + gearRaw + connected + gear + right + left + hazard + brake + doorOpen + ventOn + window + "/" + sunroof;
         if (sig.equals(lastSig)) return;
         lastSig = sig;
         listener.onCarChanged(this);

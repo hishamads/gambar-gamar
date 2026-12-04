@@ -163,7 +163,28 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         });
     }
 
+    private final TextView[] tireP = new TextView[4], tireT = new TextView[4];
+    private final LinearLayout[] tirePod = new LinearLayout[4];
+
+    private void renderTires(CarData d) {
+        if (tirePod[0] == null) return;
+        double sum = 0; int n = 0;
+        for (double v : d.tireP) if (!Double.isNaN(v)) { sum += v; n++; }
+        double avg = n > 0 ? sum / n : 0;
+        for (int i = 0; i < 4; i++) {
+            double p = d.tireP[i], tc = d.tireT[i];
+            boolean known = !Double.isNaN(p);
+            tireP[i].setText(known ? Math.round(p) + " psi" : "–");
+            tireT[i].setText(Double.isNaN(tc) ? "" : Math.round(tc) + "°م");
+            // تنبيه: ضغط منخفض أو عالي، أو يختلف عن البقية بأكثر من 3، أو حرارة عالية.
+            boolean warn = known && (p < 26 || p > 44 || (n > 1 && Math.abs(p - avg) > 3)) || (!Double.isNaN(tc) && tc > 75);
+            tireP[i].setTextColor(warn ? cRed : cText);
+            tirePod[i].setBackground(outlined(cCard, warn ? cRed : known ? cBlue : (cSub & 0x55FFFFFF), 18));
+        }
+    }
+
     private void render(CarData d) {
+        renderTires(d);
         if (gearBadge == null) return;
         gearBadge.setText(d.gear.isEmpty() ? "–" : d.gear);
         if (gearRaw != null) gearRaw.setText(d.gearRaw);
@@ -405,14 +426,38 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         hIcon.setAdjustViewBounds(true);
         // لا نكبّر الصورة فوق مقاسها الأصلي (حتى تبقى واضحة)، ونخليها بحدود ثلثي النافذة.
         hIcon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-        hIcon.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        hIcon.setPadding(dp(140), dp(50), dp(140), dp(10));
+        hIcon.setPadding(dp(170), dp(40), dp(170), dp(10));
+        // مسرح السيارة: الصورة في النص، وضغط وحرارة كل إطار في زاويته (نفس ترتيب العدادات).
+        FrameLayout stage = new FrameLayout(this);
+        stage.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        stage.addView(hIcon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        String[] tl = {t("أمامي يسار", "Front left"), t("أمامي يمين", "Front right"), t("خلفي يسار", "Rear left"), t("خلفي يمين", "Rear right")};
+        int[] gv = {Gravity.TOP | Gravity.LEFT, Gravity.TOP | Gravity.RIGHT, Gravity.BOTTOM | Gravity.LEFT, Gravity.BOTTOM | Gravity.RIGHT};
+        for (int i = 0; i < 4; i++) {
+            LinearLayout pod = new LinearLayout(this);
+            pod.setOrientation(LinearLayout.VERTICAL);
+            pod.setGravity(Gravity.CENTER);
+            pod.setPadding(dp(14), dp(10), dp(14), dp(10));
+            TextView l = text(tl[i], 13, cSub, false);
+            l.setGravity(Gravity.CENTER);
+            tireP[i] = text("–", 30, cText, true);
+            tireP[i].setGravity(Gravity.CENTER);
+            tireT[i] = text("", 16, cSub, false);
+            tireT[i].setGravity(Gravity.CENTER);
+            pod.addView(l);
+            pod.addView(tireP[i]);
+            pod.addView(tireT[i]);
+            tirePod[i] = pod;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT, gv[i]);
+            lp.setMargins(dp(22), dp(26), dp(22), dp(10));
+            stage.addView(pod, lp);
+        }
         TextView hTitle = text("☾  " + t("قمبر قمر", "Gambar Gamar"), 26, cAccent, true);
         hTitle.setGravity(Gravity.CENTER);
         carplayStatus = text(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"), 17, cSub, false);
         carplayStatus.setGravity(Gravity.CENTER);
         carplayStatus.setPadding(dp(30), dp(6), dp(30), dp(26));
-        cpOverlay.addView(hIcon);
+        cpOverlay.addView(stage);
         cpOverlay.addView(hTitle);
         cpOverlay.addView(carplayStatus);
         hero.addView(cpOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -622,6 +667,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     if (b != null) ui.post(() -> { songCover = b; showMedia(); });
                 }
             });
+            dongle.night = dark;
             dongle.start(st != null ? surfaceFor(st) : null);
         });
     }
@@ -995,47 +1041,123 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     // ---------- settings ----------
 
     private void showSettings() {
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        root.setBackground(outlined(dark ? 0xF20B0F1A : 0xF7FFFFFF, cAccent, 26));
+        root.setPadding(dp(28), dp(22), dp(28), dp(18));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("⚙  " + t("الإعدادات", "Settings"), 28, cText, true);
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView done = text(t("تم", "Done"), 18, 0xFF141821, true);
+        done.setBackground(round(cAccent, 16));
+        done.setPadding(dp(26), dp(10), dp(26), dp(10));
+        done.setOnClickListener(x -> dlg.dismiss());
+        head.addView(done);
+        root.addView(head);
+
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(24), dp(16), dp(24), dp(8));
-        v.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
-        final AlertDialog[] dlg = {null};
+        ScrollView sc = new ScrollView(this);
+        sc.addView(v);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        sp.setMargins(0, dp(10), 0, 0);
+        root.addView(sc, sp);
 
-        String side = prefs.getString("driver", "left");
-        v.addView(setRow(t("جهة السائق: ", "Driver side: ") + ("left".equals(side) ? t("يسار", "Left") : t("يمين", "Right")), () ->
-                prefs.edit().putString("driver", "left".equals(side) ? "right" : "left").apply(), dlg));
+
+        // ── العرض
+        section(v, t("العرض", "Display"));
         String th = prefs.getString("theme", "auto");
-        String thName = "auto".equals(th) ? t("تلقائي", "Auto") : "dark".equals(th) ? t("ليلي", "Night") : t("نهاري", "Day");
-        v.addView(setRow(t("المظهر: ", "Theme: ") + thName, () ->
-                prefs.edit().putString("theme", "auto".equals(th) ? "light" : "light".equals(th) ? "dark" : "auto").apply(), dlg));
-        v.addView(setRow(t("اللغة: العربية", "Language: English"), () ->
-                prefs.edit().putString("lang", en() ? "ar" : "en").apply(), dlg));
+        v.addView(sRow(dlg, "◐", t("المظهر", "Theme"), t("تلقائي يتبع الوقت، ومعه CarPlay ليلي ونهاري", "Auto follows time of day, CarPlay too"),
+                "auto".equals(th) ? t("تلقائي", "Auto") : "dark".equals(th) ? t("ليلي", "Night") : t("نهاري", "Day"),
+                () -> { prefs.edit().putString("theme", "auto".equals(th) ? "light" : "light".equals(th) ? "dark" : "auto").apply(); }));
+        String side = prefs.getString("driver", "left");
+        v.addView(sRow(dlg, "⇄", t("جهة السائق", "Driver side"), t("مكان الشريط الجانبي والنافذة", "Side bar and window placement"),
+                "left".equals(side) ? t("يسار", "Left") : t("يمين", "Right"),
+                () -> { prefs.edit().putString("driver", "left".equals(side) ? "right" : "left").apply(); }));
+        v.addView(sRow(dlg, "Aa", t("اللغة", "Language"), null, en() ? "English" : "العربية",
+                () -> { prefs.edit().putString("lang", en() ? "ar" : "en").apply(); }));
+
+        // ── CarPlay
+        section(v, "CarPlay");
         boolean auto = prefs.getBoolean("autoCarplay", true);
-        v.addView(setRow(t("CarPlay داخل النافذة تلقائياً مع تشغيل السيارة: ", "Auto-start CarPlay in window: ") + (auto ? t("شغّال", "On") : t("طافي", "Off")), () ->
-                prefs.edit().putBoolean("autoCarplay", !auto).apply(), dlg));
+        v.addView(sRow(dlg, "▶", t("تشغيل تلقائي", "Auto-start"), t("يفتح داخل النافذة مع تشغيل السيارة أو توصيل الدنقل", "Opens in the window at start-up or dongle attach"),
+                onOff(auto), () -> prefs.edit().putBoolean("autoCarplay", !auto).apply()));
+        v.addView(sRow(dlg, "▦", t("الدقة", "Resolution"), t("الأكبر = أيقونات أصغر", "Larger = smaller icons"), resName(prefs.getInt("cpWidth", 0)) + "  ▾", this::pickRes));
+        v.addView(sRow(dlg, "◎", t("حجم الأيقونات (DPI)", "Icon density (DPI)"), t("الأقل = أصغر", "Lower = smaller"), prefs.getInt("cpDpi", 160) + "  ▾", this::pickDpi));
+        float mg = prefs.getFloat("micGain", 2.0f);
+        v.addView(sRow(dlg, "🎤", t("حساسية المايك", "Mic gain"), t("لـ Siri والمكالمات", "For Siri and calls"), "×" + (int) mg,
+                () -> prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply()));
+
+        // ── السيارة
+        section(v, t("السيارة", "Car"));
+        boolean linked = !prefs.getString("tireMapP", "").isEmpty();
+        v.addView(sRow(dlg, "🛞", t("ربط ضغط الإطارات", "Link tire pressure"), t("تكتب أرقام العدادات ونلقاها في بيانات السيارة", "Enter cluster values to find them"),
+                linked ? t("مربوط ✓", "Linked ✓") : t("غير مربوط", "Not linked"), this::tireLinkDialog));
         boolean fl = FloatingButtonService.isEnabled(this);
-        v.addView(setRow(t("الزر العائم: ", "Floating button: ") + (fl ? t("شغّال", "On") : t("طافي", "Off")), () -> {
+        v.addView(sRow(dlg, "☾", t("الزر العائم", "Floating button"), t("يرجّعك لقمبر قمر من أي تطبيق", "Back to Gambar Gamar from any app"), onOff(fl), () -> {
             FloatingButtonService.setEnabled(this, !fl);
             if (fl) stopService(new Intent(this, FloatingButtonService.class));
-        }, dlg));
-        int cw = prefs.getInt("cpWidth", 0);
-        int cd = prefs.getInt("cpDpi", 160);
-        v.addView(setRow(t("دقة CarPlay: ", "CarPlay resolution: ") + resName(cw) + "  ▾", () -> pickRes(), dlg));
-        v.addView(setRow(t("حجم الأيقونات (DPI): ", "Icon density (DPI): ") + cd + "  ▾", () -> pickDpi(), dlg));
-        float mg = prefs.getFloat("micGain", 2.0f);
-        v.addView(setRow(t("حساسية المايك: ", "Mic gain: ") + "×" + (int) mg, () ->
-                prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply(), dlg));
-        v.addView(setRow(t("⟳ تحديث التطبيق", "⟳ Update app"), () ->
-                startActivity(new Intent(this, MainActivity.class).putExtra("update", true)), dlg));
-        v.addView(setRow(t("🔧 أدوات الفحص", "🔧 Diagnostics"), () ->
-                startActivity(new Intent(this, MainActivity.class)), dlg));
+        }));
+
+        // ── النظام
+        section(v, t("النظام", "System"));
         int vc = 0;
         try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
-        TextView ver = text(t("النسخة ", "Version ") + vc, 14, 0xFF888888, false);
-        ver.setPadding(0, dp(10), 0, 0);
-        v.addView(ver);
-        dlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle(t("الإعدادات", "Settings")).setView(v)
-                .setPositiveButton(t("تم", "Done"), null).show();
+        v.addView(sRow(dlg, "⟳", t("تحديث التطبيق", "Update app"), t("يحتاج إنترنت (نقطة اتصال الجوال)", "Needs internet (phone hotspot)"), t("النسخة ", "v") + vc,
+                () -> startActivity(new Intent(this, MainActivity.class).putExtra("update", true))));
+        v.addView(sRow(dlg, "🔧", t("أدوات الفحص", "Diagnostics"), null, "", () -> startActivity(new Intent(this, MainActivity.class))));
+
+        dlg.setContentView(root);
+        dlg.show();
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.setLayout(Math.min(dp(820), getResources().getDisplayMetrics().widthPixels - dp(80)),
+                    getResources().getDisplayMetrics().heightPixels - dp(90));
+        }
+    }
+
+    private String onOff(boolean b) { return b ? t("شغّال", "On") : t("طافي", "Off"); }
+
+    private void section(LinearLayout v, String name) {
+        TextView h = text(name, 15, cAccent, true);
+        h.setPadding(dp(6), dp(18), dp(6), dp(8));
+        v.addView(h);
+    }
+
+    /** صف إعداد: أيقونة، عنوان ووصف، والقيمة الحالية على الطرف. الضغط ينفّذ ثم يحدّث الشاشة. */
+    private View sRow(android.app.Dialog dlg, String icon, String title, String sub, String value, Runnable r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setBackground(round(dark ? 0x22FFFFFF : 0x0F000000, 16));
+        TextView ic = text(icon, 22, cAccent, true);
+        ic.setGravity(Gravity.CENTER);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(12), 0, dp(12), 0);
+        tx.addView(text(title, 19, cText, true));
+        if (sub != null) tx.addView(text(sub, 13, cSub, false));
+        row.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boolean on = value.equals(t("شغّال", "On"));
+        TextView val = text(value + (value.isEmpty() ? "›" : ""), 16, on ? 0xFF141821 : cAccent, true);
+        val.setPadding(dp(14), dp(6), dp(14), dp(6));
+        val.setBackground(on ? round(cAccent, 14) : outlined(0, cAccent & 0x88FFFFFF, 14));
+        row.addView(val);
+        row.setOnClickListener(x -> {
+            dlg.dismiss();
+            r.run();
+            build();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(8));
+        row.setLayoutParams(lp);
+        return row;
     }
 
     private static final int[] RES_W = {0, 1056, 1440, 1920, 2016, 2112, 2208};
@@ -1086,6 +1208,90 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void applyCpSize() {
         if ("carplay".equals(paneMode)) stopInWindow();
         ui.postDelayed(this::showCarPlayPane, 900);
+    }
+
+    // ---------- ربط الإطارات ----------
+
+    /** المستخدم يكتب أرقام العدادات، ونبحث عنها في رسائل السيارة ونحفظ مكانها. */
+    private void tireLinkDialog() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(20), dp(8), dp(20), dp(8));
+        v.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView hint = text(t("اكتب الأرقام اللي تشوفها الحين في العدادات (نفس الترتيب):", "Type the values shown on the cluster now:"), 16, 0xFF333333, false);
+        v.addView(hint);
+        String[] names = {t("أمامي يسار", "FL"), t("أمامي يمين", "FR"), t("خلفي يسار", "RL"), t("خلفي يمين", "RR")};
+        String[] defP = prefs.getString("tireInP", "29,30,29,30").split(","), defT = prefs.getString("tireInT", "26,35,21,26").split(",");
+        android.widget.EditText[] ep = new android.widget.EditText[4], et = new android.widget.EditText[4];
+        LinearLayout head = new LinearLayout(this);
+        head.addView(cell(text("", 14, 0xFF555555, true)));
+        head.addView(cell(text(t("الضغط psi", "psi"), 14, 0xFF555555, true)));
+        head.addView(cell(text(t("الحرارة °م", "°C"), 14, 0xFF555555, true)));
+        v.addView(head);
+        for (int i = 0; i < 4; i++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.addView(cell(text(names[i], 16, 0xFF222222, false)));
+            ep[i] = num(i < defP.length ? defP[i] : "");
+            et[i] = num(i < defT.length ? defT[i] : "");
+            r.addView(cell(ep[i]));
+            r.addView(cell(et[i]));
+            v.addView(r);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("ربط ضغط الإطارات", "Link tire pressure")).setView(v)
+                .setPositiveButton(t("ابحث", "Search"), (d, w) -> {
+                    double[] p = new double[4], tc = new double[4];
+                    StringBuilder sp = new StringBuilder(), st = new StringBuilder();
+                    boolean okT = true;
+                    for (int i = 0; i < 4; i++) {
+                        try { p[i] = Double.parseDouble(ep[i].getText().toString().trim()); } catch (Throwable e) { p[i] = Double.NaN; }
+                        try { tc[i] = Double.parseDouble(et[i].getText().toString().trim()); } catch (Throwable e) { tc[i] = Double.NaN; okT = false; }
+                        sp.append(i > 0 ? "," : "").append(ep[i].getText().toString().trim());
+                        st.append(i > 0 ? "," : "").append(et[i].getText().toString().trim());
+                    }
+                    prefs.edit().putString("tireInP", sp.toString()).putString("tireInT", st.toString()).apply();
+                    runTireSearch(p, okT ? tc : null);
+                })
+                .setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
+    private View cell(View c) {
+        c.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        c.setPadding(dp(6), dp(4), dp(6), dp(4));
+        return c;
+    }
+
+    private android.widget.EditText num(String s) {
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setText(s);
+        e.setTextSize(20);
+        e.setGravity(Gravity.CENTER);
+        return e;
+    }
+
+    private void runTireSearch(double[] p, double[] tc) {
+        java.util.Map<Integer, byte[]> snap = new java.util.HashMap<>(car.all);
+        StringBuilder r = new StringBuilder(t("عدد رسائل السيارة: ", "Car messages: ") + snap.size() + "\n\n");
+        List<CanFinder.Hit> hp = CanFinder.quad(snap, p, CanFinder.PRESS, 0.9);
+        List<CanFinder.Hit> ht = tc == null ? new ArrayList<>() : CanFinder.quad(snap, tc, CanFinder.TEMP, 1.0);
+        // نفضّل أن يكون الضغط والحرارة في نفس الرسالة أو رسائل متجاورة.
+        CanFinder.Hit bp = hp.isEmpty() ? null : hp.get(0), bt2 = ht.isEmpty() ? null : ht.get(0);
+        if (bt2 != null) for (CanFinder.Hit h : hp) if (Math.abs(h.msg - bt2.msg) <= 1) { bp = h; break; }
+        SharedPreferences.Editor e = prefs.edit();
+        r.append(t("الضغط: ", "Pressure: ")).append(bp == null ? t("ما لقيته ✗", "not found ✗") : "✓ " + bp.text(CanFinder.PRESS)).append('\n');
+        for (int i = 0; i < Math.min(4, hp.size()); i++) r.append("   • ").append(hp.get(i).text(CanFinder.PRESS)).append('\n');
+        r.append(t("الحرارة: ", "Temperature: ")).append(bt2 == null ? t("ما لقيتها ✗", "not found ✗") : "✓ " + bt2.text(CanFinder.TEMP)).append('\n');
+        for (int i = 0; i < Math.min(4, ht.size()); i++) r.append("   • ").append(ht.get(i).text(CanFinder.TEMP)).append('\n');
+        if (bp != null) e.putString("tireMapP", bp.save());
+        if (bt2 != null) e.putString("tireMapT", bt2.save());
+        e.apply();
+        car.reloadMaps();
+        r.append('\n').append(t("قارن الأرقام اللي طلعت حول السيارة بالعدادات. صوّر هذي الرسالة وأرسلها.", "Compare the values around the car with the cluster."));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("نتيجة البحث", "Search result")).setMessage(r.toString())
+                .setPositiveButton(t("تم", "OK"), null).show();
     }
 
     private View setRow(String label, Runnable r, AlertDialog[] dlg) {
