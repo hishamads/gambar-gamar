@@ -1,0 +1,482 @@
+package com.hishamads.gambar.probe;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** الواجهة الرئيسية لقمبر قمر: شريط جانبي جهة السائق، ومساحة CarPlay، وثلاث بطاقات. */
+public class DashboardActivity extends Activity implements CarData.Listener {
+
+    static final String AUTOKIT = "cn.manstep.phonemirrorBox";
+    static final String CAR_NAV = "com.kartatech.kartaauto.roctec.gac60ui";
+
+    private SharedPreferences prefs;
+    private Handler ui, bg;
+    private CarData car;
+    private boolean resumed;
+    private String lastGear = "";
+
+    private TextView clock, date, gearBadge, sigLeft, sigRight, carplayStatus;
+    private LinearLayout chips, alertBox;
+    private TextView alertText;
+
+    // ---------- theme & language ----------
+
+    private boolean dark;
+    private int cBg, cCard, cCard2, cText, cSub, cAccent, cRed, cGreen;
+
+    private boolean en() { return "en".equals(prefs.getString("lang", "ar")); }
+    private String t(String ar, String en) { return en() ? en : ar; }
+
+    private void pickTheme() {
+        String mode = prefs.getString("theme", "auto");
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        dark = "dark".equals(mode) || ("auto".equals(mode) && (h >= 18 || h < 6));
+        if (dark) {
+            cBg = 0xFF0A0D13; cCard = 0xFF151B26; cCard2 = 0xFF1D2533; cText = 0xFFF4F1EA; cSub = 0xFF97A0AE; cAccent = 0xFFE8B85C;
+        } else {
+            cBg = 0xFFF2EEE6; cCard = 0xFFFFFFFF; cCard2 = 0xFFF7F3EA; cText = 0xFF1B1F27; cSub = 0xFF5D6573; cAccent = 0xFFB07F22;
+        }
+        cRed = 0xFFE5534B; cGreen = 0xFF3FB97A;
+    }
+
+    // ---------- lifecycle ----------
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("gambar", MODE_PRIVATE);
+        ui = new Handler(Looper.getMainLooper());
+        HandlerThread t = new HandlerThread("car");
+        t.start();
+        bg = new Handler(t.getLooper());
+        car = new CarData(this, bg, this);
+        car.start();
+        build();
+        tick();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        FloatingButtonService.send(this, FloatingButtonService.ACTION_HIDE);
+        boolean wasDark = dark;
+        pickTheme();
+        if (wasDark != dark) build();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        resumed = false;
+        if (FloatingButtonService.isEnabled(this) && FloatingButtonService.canShow(this))
+            FloatingButtonService.send(this, FloatingButtonService.ACTION_SHOW);
+    }
+
+    private void tick() {
+        if (clock != null) {
+            Locale loc = en() ? Locale.ENGLISH : new Locale("ar");
+            clock.setText(new SimpleDateFormat("h:mm", Locale.ENGLISH).format(new Date()));
+            date.setText(new SimpleDateFormat("EEEE d MMMM", loc).format(new Date()));
+        }
+        boolean wasDark = dark;
+        pickTheme();
+        if (wasDark != dark) build();
+        ui.postDelayed(this::tick, 20000);
+    }
+
+    // ---------- car data ----------
+
+    @Override public void onCarChanged(CarData d) {
+        ui.post(() -> {
+            render(d);
+            // على R: نتنحّى حتى تظهر كاميرا السيارة الأصلية.
+            if ("R".equals(d.gear) && !"R".equals(lastGear) && resumed) moveTaskToBack(true);
+            lastGear = d.gear;
+        });
+    }
+
+    private void render(CarData d) {
+        if (gearBadge == null) return;
+        gearBadge.setText(d.gear.isEmpty() ? "–" : d.gear);
+        sigLeft.setTextColor(d.left || d.hazard ? cGreen : cSub & 0x55FFFFFF);
+        sigRight.setTextColor(d.right || d.hazard ? cGreen : cSub & 0x55FFFFFF);
+        chips.removeAllViews();
+        if (!d.connected) {
+            chips.addView(chip(t("بيانات السيارة غير متصلة", "Car data offline"), false));
+        } else {
+            chips.addView(chip(d.doorOpen ? t("الباب مفتوح", "Door open") : t("الأبواب مسكّرة", "Doors closed"), d.doorOpen));
+            chips.addView(chip(d.windowOpen() ? t("النافذة مفتوحة", "Window open") : t("النوافذ مسكّرة", "Windows closed"), d.windowOpen()));
+            chips.addView(chip(d.sunroofOpen() ? t("فتحة السقف مفتوحة", "Sunroof open") : t("فتحة السقف مسكّرة", "Sunroof closed"), d.sunroofOpen()));
+            chips.addView(chip(d.ventOn ? t("تهوية المقعد شغّالة", "Seat vent on") : t("تهوية المقعد مطفية", "Seat vent off"), false));
+            if (d.brake) chips.addView(chip(t("الفرامل مضغوطة", "Brake pressed"), false));
+        }
+        List<String> warn = new ArrayList<>();
+        if (d.doorOpen) warn.add(t("الباب", "door"));
+        if (d.windowOpen()) warn.add(t("النافذة", "window"));
+        if (d.sunroofOpen()) warn.add(t("فتحة السقف", "sunroof"));
+        if (warn.isEmpty()) alertBox.setVisibility(View.GONE);
+        else {
+            alertBox.setVisibility(View.VISIBLE);
+            alertText.setText("⚠  " + t("مفتوح: ", "Open: ") + android.text.TextUtils.join(t("، ", ", "), warn));
+        }
+    }
+
+    // ---------- UI ----------
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private GradientDrawable round(int color, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView tv = new TextView(this);
+        tv.setText(s);
+        tv.setTextSize(sp);
+        tv.setTextColor(color);
+        if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
+        return tv;
+    }
+
+    private TextView chip(String s, boolean warn) {
+        TextView tv = text(s, 16, warn ? cRed : cText, false);
+        tv.setBackground(round(warn ? (cRed & 0x22FFFFFF) : cCard2, 14));
+        tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, 0, 0, dp(8));
+        tv.setLayoutParams(p);
+        return tv;
+    }
+
+    private LinearLayout card(String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(cCard, 22));
+        c.setPadding(dp(20), dp(16), dp(20), dp(16));
+        c.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        if (title != null) {
+            TextView h = text(title, 15, cSub, true);
+            h.setPadding(0, 0, 0, dp(10));
+            c.addView(h);
+        }
+        return c;
+    }
+
+    private View railButton(String icon, String label, View.OnClickListener l) {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(0, dp(12), 0, dp(12));
+        v.setBackground(round(cCard2, 18));
+        TextView i = text(icon, 30, cText, false);
+        i.setGravity(Gravity.CENTER);
+        TextView tl = text(label, 12, cSub, false);
+        tl.setGravity(Gravity.CENTER);
+        v.addView(i);
+        v.addView(tl);
+        v.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        p.setMargins(0, 0, 0, dp(10));
+        v.setLayoutParams(p);
+        return v;
+    }
+
+    private View pill(String s, View.OnClickListener l) {
+        TextView tv = text(s, 22, cText, true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(round(cCard2, 18));
+        tv.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(64), 1f);
+        p.setMargins(dp(4), 0, dp(4), 0);
+        tv.setLayoutParams(p);
+        return tv;
+    }
+
+    private void build() {
+        pickTheme();
+        getWindow().setStatusBarColor(cBg);
+        boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
+
+        FrameLayout rootFrame = new FrameLayout(this);
+        rootFrame.setBackgroundColor(cBg);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        root.setPadding(dp(18), dp(14), dp(18), dp(14));
+        rootFrame.addView(root);
+
+        // الشريط الجانبي
+        LinearLayout rail = new LinearLayout(this);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        TextView moon = text("☾", 40, cAccent, true);
+        moon.setGravity(Gravity.CENTER);
+        moon.setPadding(0, 0, 0, dp(8));
+        rail.addView(moon);
+        rail.addView(railButton("▶", "CarPlay", v -> openCarPlay()));
+        rail.addView(railButton("🧭", t("ملك الصحراء", "Desert King"), v -> openDesertKing()));
+        rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
+        rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
+        rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(118), ViewGroup.LayoutParams.MATCH_PARENT);
+
+        // المساحة الرئيسية
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+
+        if (driverLeft) { rp.setMargins(0, 0, dp(16), 0); root.addView(rail, rp); root.addView(main, mp); }
+        else { rp.setMargins(dp(16), 0, 0, 0); root.addView(main, mp); root.addView(rail, rp); }
+
+        // الشريط العلوي: الوقت والقير والإشارات
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        top.setPadding(dp(6), 0, dp(6), dp(12));
+        clock = text("", 44, cText, true);
+        date = text("", 17, cSub, false);
+        date.setPadding(dp(14), dp(14), 0, 0);
+        top.addView(clock);
+        top.addView(date);
+        View spacer = new View(this);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        sigLeft = text("◀", 34, cSub & 0x55FFFFFF, true);
+        sigRight = text("▶", 34, cSub & 0x55FFFFFF, true);
+        gearBadge = text("–", 30, cBg, true);
+        gearBadge.setGravity(Gravity.CENTER);
+        gearBadge.setBackground(round(cAccent, 16));
+        top.addView(sigLeft);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(64), dp(56));
+        gp.setMargins(dp(18), 0, dp(18), 0);
+        top.addView(gearBadge, gp);
+        top.addView(sigRight);
+        main.addView(top);
+
+        // التنبيه
+        alertBox = new LinearLayout(this);
+        alertBox.setBackground(round(cRed & 0x26FFFFFF, 16));
+        alertBox.setPadding(dp(18), dp(10), dp(18), dp(10));
+        alertBox.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        alertText = text("", 18, cRed, true);
+        alertBox.addView(alertText);
+        alertBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ap.setMargins(0, 0, 0, dp(12));
+        main.addView(alertBox, ap);
+
+        // CarPlay + البطاقات
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        main.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER);
+        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0xFF1A2333, 0xFF0F141D} : new int[]{0xFFFFFFFF, 0xFFEDE6D6});
+        hg.setCornerRadius(dp(26));
+        hero.setBackground(hg);
+        TextView hIcon = text("▶", 64, cAccent, true);
+        hIcon.setGravity(Gravity.CENTER);
+        TextView hTitle = text("CarPlay", 40, cText, true);
+        hTitle.setGravity(Gravity.CENTER);
+        carplayStatus = text(t("اضغط للفتح. للرجوع استخدم الزر العائم ☾", "Tap to open. Use the floating ☾ button to come back"), 17, cSub, false);
+        carplayStatus.setGravity(Gravity.CENTER);
+        carplayStatus.setPadding(dp(30), dp(10), dp(30), 0);
+        hero.addView(hIcon);
+        hero.addView(hTitle);
+        hero.addView(carplayStatus);
+        hero.setOnClickListener(v -> openCarPlay());
+
+        LinearLayout cards = new LinearLayout(this);
+        cards.setOrientation(LinearLayout.VERTICAL);
+
+        // البطاقة 1: حالة السيارة
+        LinearLayout c1 = card(t("حالة السيارة", "Car status"));
+        chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.VERTICAL);
+        ScrollView cs = new ScrollView(this);
+        cs.addView(chips);
+        c1.addView(cs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // البطاقة 2: الوسائط
+        LinearLayout c2 = card(t("الوسائط (بلوتوث السيارة)", "Media (car Bluetooth)"));
+        LinearLayout keys = new LinearLayout(this);
+        keys.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        keys.addView(pill("⏮", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)));
+        keys.addView(pill("⏯", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)));
+        keys.addView(pill("⏭", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)));
+        c2.addView(keys);
+
+        // البطاقة 3: التطبيقات
+        LinearLayout c3 = card(t("اختصارات", "Shortcuts"));
+        LinearLayout apps = new LinearLayout(this);
+        apps.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        String dk = findDesertKing();
+        if (dk != null) apps.addView(pill("🧭", v -> launch(dk)));
+        String yt = findPkg("youtube");
+        if (yt != null) apps.addView(pill("▶︎ YouTube", v -> launch(yt)));
+        apps.addView(pill("🗺", v -> launch(CAR_NAV)));
+        apps.addView(pill("🔧", v -> startActivity(new Intent(this, MainActivity.class))));
+        c3.addView(apps);
+
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.6f);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p2.setMargins(0, dp(12), 0, 0);
+        p3.setMargins(0, dp(12), 0, 0);
+        cards.addView(c1, p1);
+        cards.addView(c2, p2);
+        cards.addView(c3, p3);
+
+        // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.55f);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (driverLeft) { hp.setMargins(0, 0, dp(14), 0); body.addView(hero, hp); body.addView(cards, cp); }
+        else { hp.setMargins(dp(14), 0, 0, 0); body.addView(cards, cp); body.addView(hero, hp); }
+
+        setContentView(rootFrame);
+        tickClockOnly();
+        render(car);
+    }
+
+    private void tickClockOnly() {
+        Locale loc = en() ? Locale.ENGLISH : new Locale("ar");
+        clock.setText(new SimpleDateFormat("h:mm", Locale.ENGLISH).format(new Date()));
+        date.setText(new SimpleDateFormat("EEEE d MMMM", loc).format(new Date()));
+    }
+
+    // ---------- actions ----------
+
+    private void openCarPlay() {
+        if (!launch(AUTOKIT)) carplayStatus.setText(t("تطبيق Autokit غير مثبت", "Autokit is not installed"));
+    }
+
+    private boolean launch(String pkg) {
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) return false;
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    private String findPkg(String needle) {
+        try {
+            for (ApplicationInfo a : getPackageManager().getInstalledApplications(0))
+                if (a.packageName.toLowerCase(Locale.ROOT).contains(needle)
+                        && getPackageManager().getLaunchIntentForPackage(a.packageName) != null) return a.packageName;
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** ملك الصحراء: نبحث عن التطبيق المثبت في السيارة باسمه. */
+    private String findDesertKing() {
+        try {
+            PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo r : pm.queryIntentActivities(q, 0)) {
+                String label = String.valueOf(r.loadLabel(pm)).toLowerCase(Locale.ROOT);
+                String pkg = r.activityInfo.packageName.toLowerCase(Locale.ROOT);
+                if (label.contains("الصحراء") || label.contains("desert") || pkg.contains("desert") || pkg.contains("shuwaikhat"))
+                    return r.activityInfo.packageName;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private void openDesertKing() {
+        String p = findDesertKing();
+        if (p == null || !launch(p))
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setMessage(t("ما لقيت تطبيق ملك الصحراء مثبتاً في السيارة.", "Desert King app is not installed on the car."))
+                    .setPositiveButton(t("تم", "OK"), null).show();
+    }
+
+    private void mediaKey(int code) {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    // ---------- settings ----------
+
+    private void showSettings() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(24), dp(16), dp(24), dp(8));
+        v.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
+        final AlertDialog[] dlg = {null};
+
+        String side = prefs.getString("driver", "left");
+        v.addView(setRow(t("جهة السائق: ", "Driver side: ") + ("left".equals(side) ? t("يسار", "Left") : t("يمين", "Right")), () ->
+                prefs.edit().putString("driver", "left".equals(side) ? "right" : "left").apply(), dlg));
+        String th = prefs.getString("theme", "auto");
+        String thName = "auto".equals(th) ? t("تلقائي", "Auto") : "dark".equals(th) ? t("ليلي", "Night") : t("نهاري", "Day");
+        v.addView(setRow(t("المظهر: ", "Theme: ") + thName, () ->
+                prefs.edit().putString("theme", "auto".equals(th) ? "light" : "light".equals(th) ? "dark" : "auto").apply(), dlg));
+        v.addView(setRow(t("اللغة: العربية", "Language: English"), () ->
+                prefs.edit().putString("lang", en() ? "ar" : "en").apply(), dlg));
+        boolean auto = prefs.getBoolean("autoCarplay", true);
+        v.addView(setRow(t("فتح CarPlay تلقائياً أول مرة بعد التشغيل: ", "Open CarPlay once after start: ") + (auto ? t("شغّال", "On") : t("طافي", "Off")), () ->
+                prefs.edit().putBoolean("autoCarplay", !auto).apply(), dlg));
+        boolean fl = FloatingButtonService.isEnabled(this);
+        v.addView(setRow(t("الزر العائم: ", "Floating button: ") + (fl ? t("شغّال", "On") : t("طافي", "Off")), () -> {
+            FloatingButtonService.setEnabled(this, !fl);
+            if (fl) stopService(new Intent(this, FloatingButtonService.class));
+        }, dlg));
+        v.addView(setRow(t("⟳ تحديث التطبيق", "⟳ Update app"), () ->
+                startActivity(new Intent(this, MainActivity.class).putExtra("update", true)), dlg));
+        v.addView(setRow(t("🔧 أدوات الفحص", "🔧 Diagnostics"), () ->
+                startActivity(new Intent(this, MainActivity.class)), dlg));
+        int vc = 0;
+        try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
+        TextView ver = text(t("النسخة ", "Version ") + vc, 14, 0xFF888888, false);
+        ver.setPadding(0, dp(10), 0, 0);
+        v.addView(ver);
+        dlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle(t("الإعدادات", "Settings")).setView(v)
+                .setPositiveButton(t("تم", "Done"), null).show();
+    }
+
+    private View setRow(String label, Runnable r, AlertDialog[] dlg) {
+        TextView tv = text(label, 20, 0xFF222222, false);
+        tv.setPadding(dp(10), dp(16), dp(10), dp(16));
+        tv.setOnClickListener(x -> {
+            r.run();
+            if (dlg[0] != null) dlg[0].dismiss();
+            build();
+        });
+        return tv;
+    }
+}

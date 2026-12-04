@@ -178,6 +178,10 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1);
         }
         show("البداية");
+        if (getIntent() != null && getIntent().getBooleanExtra("update", false)) {
+            settingsPanel.setVisibility(View.VISIBLE);
+            bg.post(this::checkUpdate);
+        }
         logLaunch(getIntent());
     }
 

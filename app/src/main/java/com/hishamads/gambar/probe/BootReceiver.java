@@ -1,12 +1,29 @@
 package com.hishamads.gambar.probe;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.SystemClock;
 
-/** يُظهر الزر العائم تلقائياً بعد تشغيل الشاشة. */
+/**
+ * بعد تشغيل الشاشة: يُظهر الزر العائم، ويفتح CarPlay مرة وحدة فقط (لو الخيار شغّال).
+ * لو قفلته بعدها يبقى مقفولاً حتى تفتحه أنت.
+ */
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         FloatingButtonService.send(c, FloatingButtonService.ACTION_SHOW);
+        String a = i.getAction();
+        boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.QUICKBOOT_POWERON".equals(a);
+        if (!boot || !c.getSharedPreferences("gambar", Context.MODE_PRIVATE).getBoolean("autoCarplay", true)) return;
+        try {
+            Intent ak = c.getPackageManager().getLaunchIntentForPackage(DashboardActivity.AUTOKIT);
+            if (ak == null) return;
+            ak.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pi = PendingIntent.getActivity(c, 11, ak, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 12000, pi);
+        } catch (Throwable ignored) { }
     }
 }
