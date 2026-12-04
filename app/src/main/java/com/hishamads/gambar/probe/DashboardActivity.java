@@ -367,9 +367,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         android.widget.ImageView hIcon = new android.widget.ImageView(this);
         hIcon.setImageDrawable(carImage());
         hIcon.setAdjustViewBounds(true);
-        hIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        // لا نكبّر الصورة فوق مقاسها الأصلي (حتى تبقى واضحة)، ونخليها بحدود ثلثي النافذة.
+        hIcon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         hIcon.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        hIcon.setPadding(dp(30), dp(30), dp(30), 0);
+        hIcon.setPadding(dp(140), dp(50), dp(140), dp(10));
         TextView hTitle = text("☾  " + t("قمبر قمر", "Gambar Gamar"), 26, cAccent, true);
         hTitle.setGravity(Gravity.CENTER);
         carplayStatus = text(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"), 17, cSub, false);
