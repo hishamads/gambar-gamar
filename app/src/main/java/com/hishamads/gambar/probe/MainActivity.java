@@ -225,6 +225,7 @@ public class MainActivity extends Activity {
         tr.addView(topicButton(T_CAN, null));
         tr.addView(topicButton("الكاميرات", this::cameras));
         tr.addView(topicButton("📷 كاميرا 360 (آمن)", this::avmSafe));
+        tr.addView(topicButton("▶ CarPlay في نافذة", this::carplayWindowInfo));
         tr.addView(topicButton("🎤 الميكروفون", () -> { micInfo(); micTest(); }));
         tr.addView(topicButton("البلوتوث", this::bluetooth));
         tr.addView(topicButton("التقسيم وAutokit", this::multiWindow));
@@ -1478,6 +1479,94 @@ public class MainActivity extends Activity {
         if (v == null) return "فاضي";
         if (v instanceof Number || v instanceof Boolean || v instanceof String) return String.valueOf(v);
         return describe(v);
+    }
+
+    // ---------- CarPlay inside a window (test) ----------
+
+    private android.hardware.display.VirtualDisplay vd;
+
+    /**
+     * طريقتان لعرض CarPlay داخل نافذة:
+     * 1) شاشة افتراضية: نفتح Autokit على شاشة نرسمها نحن داخل المربع.
+     * 2) الدنقل مباشرة عن طريق USB: نتأكد أنه موجود ونعرف رقمه.
+     */
+    private void carplayWindowInfo() {
+        section("الطريقة 1: شاشة افتراضية");
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo("cn.manstep.phonemirrorBox", PackageManager.GET_ACTIVITIES);
+            if (pi.activities != null) for (android.content.pm.ActivityInfo a : pi.activities) {
+                boolean embedded = (a.flags & 0x80000000) != 0;
+                log("شاشة Autokit: " + a.name.substring(a.name.lastIndexOf('.') + 1) + (a.exported ? "" : " (مقفلة)") + (embedded ? "  ✓ تسمح بالتضمين" : ""));
+            }
+        } catch (Throwable e) { log("✗ Autokit: " + e.getClass().getSimpleName()); }
+        log("اضغط أحد الأزرار تحت الصف الثاني، وشوف هل يظهر CarPlay داخل المربع على اليسار. القير على P.");
+        ui.post(() -> {
+            camButtons.removeAllViews();
+            camButtons.addView(button("جرّب: شاشة خاصة", v -> bg.post(() -> carplayOnVd(0))));
+            camButtons.addView(button("جرّب: شاشة عامة", v -> bg.post(() -> carplayOnVd(1 | 8))));
+            camButtons.addView(button("⏹ أوقف الشاشة الافتراضية", v -> bg.post(this::stopVd)));
+        });
+
+        section("الطريقة 2: الدنقل عن طريق USB");
+        try {
+            android.hardware.usb.UsbManager um = (android.hardware.usb.UsbManager) getSystemService(USB_SERVICE);
+            java.util.HashMap<String, android.hardware.usb.UsbDevice> devs = um.getDeviceList();
+            if (devs.isEmpty()) log("ما فيه أجهزة USB ظاهرة لأندرويد.");
+            for (android.hardware.usb.UsbDevice d : devs.values()) {
+                String vid = String.format("%04X", d.getVendorId()), pid = String.format("%04X", d.getProductId());
+                boolean carlink = d.getVendorId() == 0x1314;
+                log((carlink ? "✓ دنقل Carlinkit: " : "• ") + "VID " + vid + " PID " + pid + "  " + d.getManufacturerName() + " / " + d.getProductName()
+                        + "  واجهات=" + d.getInterfaceCount() + (um.hasPermission(d) ? "  (عندنا إذن)" : ""));
+            }
+        } catch (Throwable e) { log("✗ USB: " + e); }
+    }
+
+    private void carplayOnVd(int flags) {
+        stopVd();
+        try {
+            final android.graphics.SurfaceTexture[] st = {null};
+            final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            ui.post(() -> {
+                texture.setVisibility(View.VISIBLE);
+                ViewGroup.LayoutParams lp = texture.getLayoutParams();
+                lp.width = 960; lp.height = 540;
+                texture.setLayoutParams(lp);
+                texture.postDelayed(() -> { st[0] = texture.getSurfaceTexture(); l.countDown(); }, 600);
+            });
+            l.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            if (st[0] == null) { log("✗ مساحة العرض ما جهزت، اضغط مرة ثانية"); return; }
+            st[0].setDefaultBufferSize(1280, 720);
+            android.view.Surface surf = new android.view.Surface(st[0]);
+            android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+            vd = dm.createVirtualDisplay("gambar-carplay", 1280, 720, 160, surf, flags);
+            int id = vd.getDisplay().getDisplayId();
+            log("✓ أنشأت شاشة افتراضية رقم " + id + " (نوع " + (flags == 0 ? "خاصة" : "عامة") + ")");
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                am.killBackgroundProcesses("cn.manstep.phonemirrorBox");
+            } catch (Throwable ignored) { }
+            Intent i = getPackageManager().getLaunchIntentForPackage("cn.manstep.phonemirrorBox");
+            if (i == null) { log("✗ Autokit غير مثبت"); return; }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+            o.setLaunchDisplayId(id);
+            final Intent fi = i;
+            ui.post(() -> {
+                try {
+                    startActivity(fi, o.toBundle());
+                    log("✓ طلبت فتح Autokit داخل المربع. لو ظهر CarPlay في المربع على اليسار فالطريقة نجحت.");
+                } catch (SecurityException e) {
+                    log("✗ النظام رفض فتحه في الشاشة الافتراضية: " + e.getMessage());
+                } catch (Throwable e) {
+                    log("✗ " + e);
+                }
+            });
+        } catch (Throwable e) { log("✗ " + e); }
+    }
+
+    private void stopVd() {
+        try { if (vd != null) { vd.release(); log("أوقفت الشاشة الافتراضية"); } } catch (Throwable ignored) { }
+        vd = null;
     }
 
     // ---------- Steering-wheel keys ----------
