@@ -238,14 +238,18 @@ public class CarlinkDongle {
             for (java.util.Map.Entry<Integer, Integer> e : streamCount.entrySet())
                 sb.append(e.getKey() / 100).append('·').append(e.getKey() % 100).append(':').append(e.getValue()).append(' ');
         }
-        return sb.append("أمر").append(lastAudioCmd).append('/').append(lastCmd).append(badDecode > 0 ? " ✗" + badDecode : "").toString();
+        return sb.append("أمر").append(lastAudioCmd).append('/').append(lastCmd).append(" مايك·").append(micDecode).append(badDecode > 0 ? " ✗" + badDecode : "").toString();
     }
 
     private void audio(byte[] d) {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
         int decode = b.getInt(0), audioType = b.getInt(8);
         int n = d.length - 12;
-        if (n == 1) { audioCommand(d[12]); lastAudioCmd = d[12]; return; }
+        if (n == 1) {
+            // أمر الإدخال يحدد صيغة المايك المطلوبة (سيري 16k، وغيرها ممكن 8k أو 24k).
+            if (d[12] == 3 || d[12] == 4 || d[12] == 8) { if (decode >= 1 && decode < DECODE.length) micDecode = decode; }
+            audioCommand(d[12]); lastAudioCmd = d[12]; return;
+        }
         if (n <= 4) return; // تغيير مستوى الصوت
         int key = decode * 100 + audioType;
         synchronized (streamCount) { Integer c = streamCount.get(key); streamCount.put(key, c == null ? 1 : c + 1); }
@@ -281,6 +285,7 @@ public class CarlinkDongle {
 
     // ---------- المايك (سيري والمكالمات) ----------
     private volatile boolean micOn;
+    private volatile int micDecode = 5;
     private Thread micThread;
     public volatile int micPackets;
 
@@ -296,21 +301,24 @@ public class CarlinkDongle {
         micThread = new Thread(() -> {
             android.media.AudioRecord rec = null;
             try {
-                int rate = 16000;
+                final int dec = micDecode;
+                int rate = DECODE[dec][0];
+                int chOut = DECODE[dec][1];
                 int min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
                 rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
                         android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 6400));
                 rec.startRecording();
                 float gain = ctx.getSharedPreferences("gambar", Context.MODE_PRIVATE).getFloat("micGain", 2.0f);
-                short[] pcm = new short[640]; // 40 ms
+                short[] pcm = new short[rate / 25]; // 40 ms
                 while (micOn && running) {
                     int r = rec.read(pcm, 0, pcm.length);
                     if (r <= 0) continue;
-                    ByteBuffer b = le(12 + r * 2);
-                    b.putInt(5).putFloat(0f).putInt(3);
+                    ByteBuffer b = le(12 + r * 2 * chOut);
+                    b.putInt(dec).putFloat(0f).putInt(3);
                     for (int i = 0; i < r; i++) {
-                        int v = Math.round(pcm[i] * gain);
-                        b.putShort((short) Math.max(-32768, Math.min(32767, v)));
+                        short v = (short) Math.max(-32768, Math.min(32767, Math.round(pcm[i] * gain)));
+                        b.putShort(v);
+                        if (chOut == 2) b.putShort(v);
                     }
                     if (send(T_AUDIO, b.array())) micPackets++;
                 }
