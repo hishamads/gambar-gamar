@@ -220,17 +220,29 @@ public class CarlinkDongle {
     private static final int[][] DECODE = {{0, 0}, {44100, 2}, {44100, 2}, {8000, 1}, {48000, 2}, {16000, 1}, {24000, 1}, {16000, 2}};
     private final java.util.Map<Integer, android.media.AudioTrack> tracks = new java.util.HashMap<>();
     private boolean focus;
-    public volatile int audioPackets;
+    public volatile int audioPackets, badDecode, lastAudioCmd;
+    private final java.util.Map<Integer, Integer> streamCount = new java.util.TreeMap<>();
+
+    /** ملخص قنوات الصوت للتشخيص: ترميز·نوع:عدد. */
+    public String audioStats() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (streamCount) {
+            for (java.util.Map.Entry<Integer, Integer> e : streamCount.entrySet())
+                sb.append(e.getKey() / 100).append('·').append(e.getKey() % 100).append(':').append(e.getValue()).append(' ');
+        }
+        return sb.append("أمر").append(lastAudioCmd).append(badDecode > 0 ? " ✗" + badDecode : "").toString();
+    }
 
     private void audio(byte[] d) {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
         int decode = b.getInt(0), audioType = b.getInt(8);
         int n = d.length - 12;
-        if (n == 1) { audioCommand(d[12]); return; }
+        if (n == 1) { audioCommand(d[12]); lastAudioCmd = d[12]; return; }
         if (n <= 4) return; // تغيير مستوى الصوت
-        if (decode < 1 || decode >= DECODE.length) return;
-        audioPackets++;
         int key = decode * 100 + audioType;
+        synchronized (streamCount) { Integer c = streamCount.get(key); streamCount.put(key, c == null ? 1 : c + 1); }
+        if (decode < 1 || decode >= DECODE.length) { badDecode++; return; }
+        audioPackets++;
         android.media.AudioTrack t = tracks.get(key);
         if (t == null) {
             int rate = DECODE[decode][0];
