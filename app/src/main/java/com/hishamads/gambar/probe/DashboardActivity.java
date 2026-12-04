@@ -51,6 +51,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private LinearLayout cpOverlay;
     private TextView cpStop;
     private CarlinkDongle dongle;
+    private FrameLayout heroFrame;
+    private android.webkit.WebView dkView;
+    private static final String DK_HOST = "desertking.local";
+    private static final String DK_WEB = "https://hishamads.github.io/desert-king/";
 
     // ---------- theme & language ----------
 
@@ -228,6 +232,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private void build() {
         if (dongle != null && dongle.isRunning()) { dongle.stop(); dongle = null; }
+        if (dkView != null) { try { dkView.destroy(); } catch (Throwable ignored) { } dkView = null; }
         pickTheme();
         getWindow().setStatusBarColor(cBg);
         boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
@@ -248,8 +253,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         moon.setGravity(Gravity.CENTER);
         moon.setPadding(0, 0, 0, dp(8));
         rail.addView(moon);
-        rail.addView(railButton("▶", "CarPlay", v -> openCarPlay()));
-        rail.addView(railButton("🧭", t("ملك الصحراء", "Desert King"), v -> openDesertKing()));
+        rail.addView(railButton("▶", "CarPlay", v -> showCarPlayPane()));
+        View dkBtn = railButton("🧭", t("ملك الصحراء", "Desert King"), v -> showDesertPane());
+        dkBtn.setOnLongClickListener(v -> { openDesertKing(); return true; });
+        rail.addView(dkBtn);
         rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
@@ -364,6 +371,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         sp.setMargins(dp(10), dp(10), dp(10), dp(10));
         hero.addView(cpStop, sp);
+
+        // ملك الصحراء داخل نفس النافذة (يُنشأ عند أول فتح)
+        heroFrame = hero;
+        dkView = null;
 
         LinearLayout cards = new LinearLayout(this);
         cards.setOrientation(LinearLayout.VERTICAL);
@@ -508,6 +519,92 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    // ---------- ملك الصحراء داخل النافذة ----------
+
+    /** يرجّع CarPlay للنافذة. */
+    private void showCarPlayPane() {
+        if (dkView != null) dkView.setVisibility(View.GONE);
+        if (dongle != null && dongle.isRunning()) { cpView.setVisibility(View.VISIBLE); cpStop.setVisibility(View.VISIBLE); }
+        else cpOverlay.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * يشغّل ملك الصحراء داخل نافذة CarPlay: يقرأ ملفات التطبيق المثبت في السيارة نفسه (بدون إنترنت)،
+     * ولو ما لقاها يفتح نسخة GitHub. الضغط المطوّل على الزر يفتح التطبيق المثبت بكامل الشاشة.
+     */
+    private void showDesertPane() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION}, 5);
+        cpOverlay.setVisibility(View.GONE);
+        cpView.setVisibility(View.INVISIBLE);
+        cpStop.setVisibility(View.GONE);
+        if (dkView == null) createDesertView();
+        dkView.setVisibility(View.VISIBLE);
+    }
+
+    private android.content.res.AssetManager dkAssets;
+    private String dkBase;
+
+    private void createDesertView() {
+        dkAssets = null; dkBase = null;
+        String pkg = findDesertKing();
+        if (pkg != null) {
+            try {
+                android.content.res.AssetManager am = createPackageContext(pkg, 0).getAssets();
+                for (String b : new String[]{"", "www/", "public/", "web/", "dist/", "app/", "flutter_assets/web/"}) {
+                    try { am.open(b + "index.html").close(); dkAssets = am; dkBase = b; break; } catch (Throwable ignored) { }
+                }
+            } catch (Throwable ignored) { }
+        }
+        android.webkit.WebView w = new android.webkit.WebView(this);
+        android.webkit.WebSettings ws = w.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setGeolocationEnabled(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        w.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                cb.invoke(origin, true, true);
+            }
+        });
+        w.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+                android.webkit.WebResourceResponse res = dkAsset(r.getUrl());
+                return res != null ? res : super.shouldInterceptRequest(v, r);
+            }
+        });
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            try {
+                android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                    @Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebResourceRequest r) { return dkAsset(r.getUrl()); }
+                });
+            } catch (Throwable ignored) { }
+        }
+        heroFrame.addView(w, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        dkView = w;
+        w.loadUrl(dkAssets != null ? "https://" + DK_HOST + "/index.html" : DK_WEB);
+    }
+
+    private android.webkit.WebResourceResponse dkAsset(android.net.Uri u) {
+        if (dkAssets == null || u == null || !DK_HOST.equals(u.getHost())) return null;
+        String p = u.getPath() == null ? "/" : u.getPath();
+        if (p.endsWith("/")) p += "index.html";
+        p = p.substring(1);
+        try {
+            java.io.InputStream in = dkAssets.open(dkBase + android.net.Uri.decode(p));
+            String ext = p.contains(".") ? p.substring(p.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "";
+            String mime = "js".equals(ext) || "mjs".equals(ext) ? "application/javascript"
+                    : "webmanifest".equals(ext) ? "application/manifest+json"
+                    : "wasm".equals(ext) ? "application/wasm"
+                    : android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+            return new android.webkit.WebResourceResponse(mime == null ? "application/octet-stream" : mime, "utf-8", in);
+        } catch (Throwable e) {
+            return new android.webkit.WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+        }
     }
 
     // ---------- settings ----------
