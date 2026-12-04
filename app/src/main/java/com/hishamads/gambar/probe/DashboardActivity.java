@@ -166,6 +166,50 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private final TextView[] tireP = new TextView[4], tireT = new TextView[4];
     private final LinearLayout[] tirePod = new LinearLayout[4];
 
+    /** شعار «قمبر قمر» الكبير: هلال متوهج، كتابة بتدرّج ذهبي برتقالي مع توهّج، وخط زخرفي تحته. */
+    private View brand() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER);
+        line.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView moon = text("☾", 54, 0xFFFFD27A, true);
+        moon.setShadowLayer(dp(14), 0, 0, 0xCCF39A2E);
+        moon.setPadding(dp(8), 0, dp(14), 0);
+        TextView word = new TextView(this) {
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                getPaint().setShader(new android.graphics.LinearGradient(0, 0, w, h,
+                        new int[]{0xFFFFE3A3, 0xFFF7B548, 0xFFF39A2E, 0xFFE0701C}, null, android.graphics.Shader.TileMode.CLAMP));
+            }
+        };
+        word.setText(t("قمبر قمر", "Gambar Gamar"));
+        word.setTextSize(64);
+        word.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        word.setTextColor(cAccent);
+        word.setShadowLayer(dp(18), 0, 0, 0x99F39A2E);
+        word.setPadding(dp(16), 0, dp(16), 0);
+        line.addView(moon);
+        line.addView(word);
+        box.addView(line);
+        // خط زخرفي: يتلاشى من الطرفين مع نقطة متوهجة في النص.
+        LinearLayout deco = new LinearLayout(this);
+        deco.setGravity(Gravity.CENTER);
+        View l1 = new View(this), l2 = new View(this);
+        l1.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x00F39A2E, 0xFFF39A2E}));
+        l2.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFF39A2E, 0x00F39A2E}));
+        TextView dot = text("✦", 14, 0xFFFFD27A, true);
+        dot.setShadowLayer(dp(8), 0, 0, 0xFFF39A2E);
+        dot.setPadding(dp(10), 0, dp(10), 0);
+        deco.addView(l1, new LinearLayout.LayoutParams(dp(170), dp(2)));
+        deco.addView(dot);
+        deco.addView(l2, new LinearLayout.LayoutParams(dp(170), dp(2)));
+        deco.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        box.addView(deco);
+        return box;
+    }
+
     private void renderTires(CarData d) {
         if (tirePod[0] == null) return;
         double sum = 0; int n = 0;
@@ -452,11 +496,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             lp.setMargins(dp(22), dp(26), dp(22), dp(10));
             stage.addView(pod, lp);
         }
-        TextView hTitle = text("☾  " + t("قمبر قمر", "Gambar Gamar"), 26, cAccent, true);
-        hTitle.setGravity(Gravity.CENTER);
-        carplayStatus = text(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"), 17, cSub, false);
+        View hTitle = brand();
+        carplayStatus = text(t("CarPlay  ·  ملك الصحراء  ·  يوتيوب", "CarPlay  ·  Desert King  ·  YouTube"), 17, cSub, false);
         carplayStatus.setGravity(Gravity.CENTER);
-        carplayStatus.setPadding(dp(30), dp(6), dp(30), dp(26));
+        carplayStatus.setLetterSpacing(0.08f);
+        carplayStatus.setPadding(dp(30), dp(10), dp(30), dp(24));
         cpOverlay.addView(stage);
         cpOverlay.addView(hTitle);
         cpOverlay.addView(carplayStatus);
@@ -910,7 +954,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         hideAllPanes();
         paneMode = "";
         cpOverlay.setVisibility(View.VISIBLE);
-        carplayStatus.setText(t("اختر من الشريط الجانبي: CarPlay أو ملك الصحراء أو يوتيوب", "Pick CarPlay, Desert King or YouTube from the side bar"));
+        carplayStatus.setText(t("CarPlay  ·  ملك الصحراء  ·  يوتيوب", "CarPlay  ·  Desert King  ·  YouTube"));
         paneClose.setVisibility(View.GONE);
     }
 
