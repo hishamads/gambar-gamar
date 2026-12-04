@@ -179,6 +179,14 @@ public class CarlinkDongle {
             case T_UNPLUGGED: ui.status("الجوال انفصل"); break;
             case T_VIDEO: if (d != null && d.length > 20) video(d); break;
             case T_AUDIO: if (d != null && d.length > 12) audio(d); break;
+            case T_COMMAND: {
+                // أوامر من الدنقل: 1 = ابدأ التسجيل (Gemini والمساعدات داخل التطبيقات)، 2 = أوقف التسجيل.
+                int c = d != null && d.length >= 4 ? ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt(0) : -1;
+                lastCmd = c;
+                if (c == 1) startMic();
+                else if (c == 2) stopMic();
+                break;
+            }
             case T_OPEN: ui.status("الدنقل جاهز… أنتظر الجوال"); break;
             default: break;
         }
@@ -220,7 +228,7 @@ public class CarlinkDongle {
     private static final int[][] DECODE = {{0, 0}, {44100, 2}, {44100, 2}, {8000, 1}, {48000, 2}, {16000, 1}, {24000, 1}, {16000, 2}};
     private final java.util.Map<Integer, android.media.AudioTrack> tracks = new java.util.HashMap<>();
     private boolean focus;
-    public volatile int audioPackets, badDecode, lastAudioCmd;
+    public volatile int audioPackets, badDecode, lastAudioCmd, lastCmd;
     private final java.util.Map<Integer, Integer> streamCount = new java.util.TreeMap<>();
 
     /** ملخص قنوات الصوت للتشخيص: ترميز·نوع:عدد. */
@@ -230,7 +238,7 @@ public class CarlinkDongle {
             for (java.util.Map.Entry<Integer, Integer> e : streamCount.entrySet())
                 sb.append(e.getKey() / 100).append('·').append(e.getKey() % 100).append(':').append(e.getValue()).append(' ');
         }
-        return sb.append("أمر").append(lastAudioCmd).append(badDecode > 0 ? " ✗" + badDecode : "").toString();
+        return sb.append("أمر").append(lastAudioCmd).append('/').append(lastCmd).append(badDecode > 0 ? " ✗" + badDecode : "").toString();
     }
 
     private void audio(byte[] d) {
