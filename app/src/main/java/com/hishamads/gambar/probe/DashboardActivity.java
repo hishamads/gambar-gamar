@@ -47,6 +47,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private TextView clock, date, gearBadge, sigLeft, sigRight, carplayStatus;
     private LinearLayout chips, alertBox;
     private TextView alertText;
+    private TextView gearRaw;
     private android.view.TextureView cpView;
     private LinearLayout cpOverlay;
     private TextView cpStop;
@@ -124,8 +125,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     @Override public void onCarChanged(CarData d) {
         ui.post(() -> {
             render(d);
-            // على R: نتنحّى حتى تظهر كاميرا السيارة الأصلية.
-            if ("R".equals(d.gear) && !"R".equals(lastGear) && resumed) moveTaskToBack(true);
+            // لا نتنحّى على R: كاميرا السيارة تظهر فوق كل التطبيقات بنفسها، والتنحّي كان يطلّع التطبيق ويسوّد الشاشة.
             lastGear = d.gear;
         });
     }
@@ -133,6 +133,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void render(CarData d) {
         if (gearBadge == null) return;
         gearBadge.setText(d.gear.isEmpty() ? "–" : d.gear);
+        if (gearRaw != null) gearRaw.setText(d.gearRaw);
         sigLeft.setTextColor(d.left || d.hazard ? cGreen : cSub & 0x55FFFFFF);
         sigRight.setTextColor(d.right || d.hazard ? cGreen : cSub & 0x55FFFFFF);
         chips.removeAllViews();
@@ -293,6 +294,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         gp.setMargins(dp(18), 0, dp(18), 0);
         top.addView(gearBadge, gp);
         top.addView(sigRight);
+        gearRaw = text("", 11, cSub, false);
+        gearRaw.setPadding(dp(10), 0, 0, 0);
+        top.addView(gearRaw);
         main.addView(top);
 
         // التنبيه

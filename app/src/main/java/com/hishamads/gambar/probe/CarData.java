@@ -11,6 +11,7 @@ import android.os.Parcel;
 import android.util.SparseArray;
 
 import java.lang.reflect.Field;
+import java.util.Locale;
 
 /**
  * يقرأ حالة السيارة من خدمة CAN (قراءة فقط، بدون أي أمر للسيارة).
@@ -27,6 +28,9 @@ public class CarData {
     public volatile int window = -1, sunroof = -1;
     /** P / R / N / D أو "" لو غير معروف. */
     public volatile String gear = "";
+    /** القيم الخام للقير (مؤقتاً، لضبط قيمة D وR أثناء القيادة). */
+    public volatile String gearRaw = "";
+    private volatile int raw824 = -1, raw792 = -1;
 
     private final Context ctx;
     private final Handler bg;
@@ -114,12 +118,15 @@ public class CarData {
                 break;
             case 792: {
                 int v = b(d, 6); if (v >= 0) brake = v == 0x01;
-                int g = b(d, 3); if (gear.isEmpty() && g == 0x06) gear = "P";
+                int g = b(d, 3); raw792 = g;
+                if (gear.isEmpty() && g == 0x06) gear = "P";
                 break;
             }
             case 824: {
                 int v = b(d, 4);
-                gear = v == 0x1A ? "P" : v == 0x1C ? "R" : v == 0x1E ? "N" : v == 0x02 ? "D" : "";
+                raw824 = v;
+                String g = v == 0x1A ? "P" : v == 0x1C ? "R" : v == 0x1E ? "N" : (v == 0x02 || v == 0x03 || v == 0x04) ? "D" : "?";
+                gear = g;
                 break;
             }
             case 662: { int v = b(d, 4); if (v >= 0) doorOpen = (v & 0x04) == 0; break; }
@@ -137,7 +144,8 @@ public class CarData {
     }
 
     private void notifyIfChanged() {
-        String sig = connected + gear + right + left + hazard + brake + doorOpen + ventOn + window + "/" + sunroof;
+        gearRaw = String.format(Locale.ROOT, "%02X·%02X", raw824 & 0xff, raw792 & 0xff);
+        String sig = gearRaw + connected + gear + right + left + hazard + brake + doorOpen + ventOn + window + "/" + sunroof;
         if (sig.equals(lastSig)) return;
         lastSig = sig;
         listener.onCarChanged(this);
