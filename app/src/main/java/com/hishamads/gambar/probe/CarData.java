@@ -34,6 +34,7 @@ public class CarData {
     private Object iface;
     private Binder callback;
     private String lastSig = "";
+    private volatile long blinkR, blinkL;
 
     public CarData(Context ctx, Handler bg, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -70,8 +71,9 @@ public class CarData {
             Object cb = cl.loadClass(CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, callback);
             iface.getClass().getMethod("registerCallback", cl.loadClass(CB)).invoke(iface, cb);
             connected = true;
-            for (int id : new int[]{0, 10, 22, 36, 37}) read(id);
+            for (int id = 0; id <= 64; id++) read(id);
             notifyIfChanged();
+            bg.post(this::pulse);
         } catch (Throwable e) {
             connected = false;
         }
@@ -103,13 +105,18 @@ public class CarData {
 
     private void apply(int msg, byte[] d) {
         switch (msg) {
-            case 669: right = (b(d, 3) & 0x40) != 0; break;
-            case 672: left = (b(d, 3) & 0x40) != 0; break;
+            // البايت 4 يرمش مع لمبة الإشارة (01 ↔ 15). نعتبر الإشارة شغّالة لو رمشت خلال آخر 1.3 ثانية.
+            case 669: if ((b(d, 4) & 0x14) != 0) blinkR = System.currentTimeMillis(); break;
+            case 672: if ((b(d, 4) & 0x14) != 0) blinkL = System.currentTimeMillis(); break;
             case 960:
                 hazard = b(d, 3) == 0x01;
                 sunroof = b(d, 8);
                 break;
-            case 792: { int v = b(d, 6); if (v >= 0) brake = v == 0x01; break; }
+            case 792: {
+                int v = b(d, 6); if (v >= 0) brake = v == 0x01;
+                int g = b(d, 3); if (gear.isEmpty() && g == 0x06) gear = "P";
+                break;
+            }
             case 824: {
                 int v = b(d, 4);
                 gear = v == 0x1A ? "P" : v == 0x1C ? "R" : v == 0x1E ? "N" : v == 0x02 ? "D" : "";
@@ -119,6 +126,14 @@ public class CarData {
             case 997: window = b(d, 3); break;
             case 846: { int v = b(d, 4); if (v >= 0) ventOn = (v & 0x03) != 0; break; }
         }
+    }
+
+    private void pulse() {
+        long now = System.currentTimeMillis();
+        right = now - blinkR < 1300;
+        left = now - blinkL < 1300;
+        notifyIfChanged();
+        if (connected) bg.postDelayed(this::pulse, 400);
     }
 
     private void notifyIfChanged() {

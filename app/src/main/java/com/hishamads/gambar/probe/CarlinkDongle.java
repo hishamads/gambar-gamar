@@ -1,0 +1,267 @@
+package com.hishamads.gambar.probe;
+
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.media.MediaCodec;
+import android.media.MediaFormat;
+import android.view.Surface;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * يكلم دنقل Carlinkit مباشرة عن طريق USB ويعرض صورة CarPlay على Surface نحدده.
+ * البروتوكول: رأس 16 بايت (0x55AA55AA، الطول، النوع، عكس النوع) ثم البيانات، كلها little-endian.
+ * مرجع البروتوكول: مشروع node-CarPlay (رخصة MIT). الكود هنا مكتوب لقمبر قمر.
+ */
+public class CarlinkDongle {
+
+    public interface Ui {
+        void status(String s);
+        void videoStarted();
+    }
+
+    static final int VID = 0x1314;
+    private static final int MAGIC = 0x55AA55AA;
+    private static final String ACTION_PERM = "com.hishamads.gambar.USB_PERMISSION";
+
+    // أنواع الرسائل
+    private static final int T_OPEN = 0x01, T_PLUGGED = 0x02, T_PHASE = 0x03, T_UNPLUGGED = 0x04, T_TOUCH = 0x05,
+            T_VIDEO = 0x06, T_AUDIO = 0x07, T_COMMAND = 0x08, T_BOX = 0x19, T_FILE = 0x99, T_HEARTBEAT = 0xAA;
+
+    private final Context ctx;
+    private final Ui ui;
+    private UsbDeviceConnection conn;
+    private UsbInterface itf;
+    private UsbEndpoint in, out;
+    private volatile boolean running;
+    private Surface surface;
+    private MediaCodec codec;
+    private int codecW, codecH;
+    private long pts;
+    private final int width, height;
+
+    public CarlinkDongle(Context ctx, int width, int height, Ui ui) {
+        this.ctx = ctx.getApplicationContext();
+        this.width = width;
+        this.height = height;
+        this.ui = ui;
+    }
+
+    public boolean isRunning() { return running; }
+
+    public static UsbDevice find(Context c) {
+        UsbManager um = (UsbManager) c.getSystemService(Context.USB_SERVICE);
+        for (UsbDevice d : um.getDeviceList().values()) if (d.getVendorId() == VID) return d;
+        return null;
+    }
+
+    public void start(Surface s) {
+        surface = s;
+        UsbDevice dev = find(ctx);
+        if (dev == null) { ui.status("ما لقيت دنقل Carlinkit موصولاً"); return; }
+        UsbManager um = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
+        if (um.hasPermission(dev)) { new Thread(() -> open(um, dev), "carlink-open").start(); return; }
+        ui.status("اسمح لقمبر قمر باستخدام الدنقل في النافذة اللي ظهرت");
+        ctx.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                try { ctx.unregisterReceiver(this); } catch (Throwable ignored) { }
+                if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) new Thread(() -> open(um, dev), "carlink-open").start();
+                else ui.status("ما تم السماح باستخدام الدنقل");
+            }
+        }, new IntentFilter(ACTION_PERM));
+        um.requestPermission(dev, PendingIntent.getBroadcast(ctx, 3, new Intent(ACTION_PERM).setPackage(ctx.getPackageName()), 0));
+    }
+
+    private void open(UsbManager um, UsbDevice dev) {
+        try {
+            itf = dev.getInterface(0);
+            for (int i = 0; i < itf.getEndpointCount(); i++) {
+                UsbEndpoint e = itf.getEndpoint(i);
+                if (e.getType() != UsbConstants.USB_ENDPOINT_XFER_BULK) continue;
+                if (e.getDirection() == UsbConstants.USB_DIR_IN) in = e; else out = e;
+            }
+            if (in == null || out == null) { ui.status("الدنقل ما فيه منافذ البيانات المتوقعة"); return; }
+            conn = um.openDevice(dev);
+            if (conn == null) { ui.status("ما قدرت أفتح الدنقل"); return; }
+            if (!conn.claimInterface(itf, true)) { ui.status("الدنقل مشغول بتطبيق ثاني (Autokit؟)"); conn.close(); return; }
+            running = true;
+            ui.status("متصل بالدنقل… أنتظر الجوال");
+            init();
+            Thread hb = new Thread(this::heartbeat, "carlink-hb");
+            hb.setDaemon(true);
+            hb.start();
+            readLoop();
+        } catch (Throwable e) {
+            ui.status("خطأ في الدنقل: " + e.getClass().getSimpleName());
+            stop();
+        }
+    }
+
+    private void init() {
+        sendNumber("/tmp/screen_dpi", 160);
+        ByteBuffer o = le(28);
+        o.putInt(width).putInt(height).putInt(30).putInt(5).putInt(49152).putInt(2).putInt(2);
+        send(T_OPEN, o.array());
+        sendNumber("/tmp/night_mode", 0);
+        sendNumber("/tmp/hand_drive_mode", 0);
+        sendNumber("/tmp/charge_mode", 1);
+        sendFile("/etc/box_name", "GambarGamar".getBytes(StandardCharsets.US_ASCII));
+        String box = "{\"mediaDelay\":300,\"syncTime\":" + System.currentTimeMillis()
+                + ",\"androidAutoSizeW\":" + width + ",\"androidAutoSizeH\":" + height + "}";
+        send(T_BOX, box.getBytes(StandardCharsets.US_ASCII));
+        command(1000);   // wifiEnable
+        command(25);     // wifi 5G
+        command(7);      // mic من السيارة
+        command(22);     // الصوت يروح من الجوال للسيارة مباشرة (بلوتوث)، المرحلة 1 بدون صوت من الدنقل
+        new Thread(() -> { sleep(1000); command(1002); }, "carlink-wifi").start(); // wifiConnect
+    }
+
+    private void heartbeat() {
+        int n = 0;
+        while (running) {
+            send(T_HEARTBEAT, null);
+            if (++n % 3 == 0) command(12); // اطلب إطار صورة كامل كل ~6 ثواني
+            sleep(2000);
+        }
+    }
+
+    private void readLoop() {
+        byte[] head = new byte[16];
+        int errors = 0;
+        while (running) {
+            if (!readFully(head, 16)) { if (++errors > 30) break; continue; }
+            ByteBuffer h = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+            if (h.getInt(0) != MAGIC) { if (++errors > 30) break; continue; }
+            int len = h.getInt(4), type = h.getInt(8);
+            errors = 0;
+            byte[] data = null;
+            if (len > 0) {
+                if (len > 4 * 1024 * 1024) continue;
+                data = new byte[len];
+                if (!readFully(data, len)) continue;
+            }
+            handle(type, data);
+        }
+        if (running) ui.status("انقطع الاتصال بالدنقل");
+        stop();
+    }
+
+    private void handle(int type, byte[] d) {
+        switch (type) {
+            case T_PLUGGED: {
+                int phone = d != null && d.length >= 4 ? ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt(0) : -1;
+                ui.status(phone == 3 ? "الجوال متصل (CarPlay)… تجهيز الصورة" : "الجوال متصل (نوع " + phone + ")");
+                command(12);
+                break;
+            }
+            case T_UNPLUGGED: ui.status("الجوال انفصل"); break;
+            case T_VIDEO: if (d != null && d.length > 20) video(d); break;
+            case T_OPEN: ui.status("الدنقل جاهز… أنتظر الجوال"); break;
+            default: break;
+        }
+    }
+
+    private void video(byte[] d) {
+        ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
+        int w = b.getInt(0), h = b.getInt(4);
+        try {
+            if (codec == null || w != codecW || h != codecH) {
+                releaseCodec();
+                MediaFormat f = MediaFormat.createVideoFormat("video/avc", w > 0 ? w : width, h > 0 ? h : height);
+                codec = MediaCodec.createDecoderByType("video/avc");
+                codec.configure(f, surface, null, 0);
+                codec.start();
+                codecW = w; codecH = h;
+                ui.videoStarted();
+                ui.status("");
+            }
+            int idx = codec.dequeueInputBuffer(20000);
+            if (idx >= 0) {
+                ByteBuffer ib = codec.getInputBuffer(idx);
+                ib.clear();
+                int n = Math.min(d.length - 20, ib.remaining());
+                ib.put(d, 20, n);
+                pts += 33333;
+                codec.queueInputBuffer(idx, 0, n, pts, 0);
+            }
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int o;
+            while ((o = codec.dequeueOutputBuffer(info, 0)) >= 0) codec.releaseOutputBuffer(o, true);
+        } catch (Throwable e) {
+            releaseCodec();
+        }
+    }
+
+    /** اللمس: x و y من 0 إلى 1. الأنواع: 14 ضغط، 15 سحب، 16 رفع. */
+    public void touch(float x, float y, int action) {
+        if (!running) return;
+        ByteBuffer t = le(16);
+        t.putInt(action).putInt(clamp(x)).putInt(clamp(y)).putInt(0);
+        new Thread(() -> send(T_TOUCH, t.array())).start();
+    }
+
+    private static int clamp(float v) { return Math.max(0, Math.min(10000, Math.round(v * 10000))); }
+
+    public void stop() {
+        running = false;
+        releaseCodec();
+        try { if (conn != null) { conn.releaseInterface(itf); conn.close(); } } catch (Throwable ignored) { }
+        conn = null;
+    }
+
+    private void releaseCodec() {
+        try { if (codec != null) { codec.stop(); codec.release(); } } catch (Throwable ignored) { }
+        codec = null;
+    }
+
+    // ---------- low level ----------
+
+    private static ByteBuffer le(int n) { return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN); }
+
+    private void command(int c) { ByteBuffer b = le(4); b.putInt(c); send(T_COMMAND, b.array()); }
+
+    private void sendNumber(String file, int v) { ByteBuffer b = le(4); b.putInt(v); sendFile(file, b.array()); }
+
+    private void sendFile(String name, byte[] content) {
+        byte[] n = (name + "\0").getBytes(StandardCharsets.US_ASCII);
+        ByteBuffer b = le(8 + n.length + content.length);
+        b.putInt(n.length).put(n).putInt(content.length).put(content);
+        send(T_FILE, b.array());
+    }
+
+    private synchronized boolean send(int type, byte[] payload) {
+        UsbDeviceConnection c = conn;
+        if (c == null) return false;
+        int len = payload == null ? 0 : payload.length;
+        ByteBuffer b = le(16 + len);
+        b.putInt(MAGIC).putInt(len).putInt(type).putInt(~type);
+        if (payload != null) b.put(payload);
+        byte[] all = b.array();
+        return c.bulkTransfer(out, all, all.length, 1000) >= 0;
+    }
+
+    private boolean readFully(byte[] buf, int len) {
+        int off = 0, fails = 0;
+        while (off < len && running) {
+            UsbDeviceConnection c = conn;
+            if (c == null) return false;
+            int n = c.bulkTransfer(in, buf, off, Math.min(16384, len - off), 3000);
+            if (n < 0) { if (off == 0 || ++fails > 5) return false; continue; }
+            off += n;
+        }
+        return off == len;
+    }
+
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
+}

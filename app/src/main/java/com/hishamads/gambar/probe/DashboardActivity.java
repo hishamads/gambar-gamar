@@ -47,6 +47,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private TextView clock, date, gearBadge, sigLeft, sigRight, carplayStatus;
     private LinearLayout chips, alertBox;
     private TextView alertText;
+    private android.view.TextureView cpView;
+    private LinearLayout cpOverlay;
+    private TextView cpStop;
+    private CarlinkDongle dongle;
 
     // ---------- theme & language ----------
 
@@ -223,6 +227,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void build() {
+        if (dongle != null && dongle.isRunning()) { dongle.stop(); dongle = null; }
         pickTheme();
         getWindow().setStatusBarColor(cBg);
         boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
@@ -301,24 +306,64 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         body.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         main.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setGravity(Gravity.CENTER);
+        FrameLayout hero = new FrameLayout(this);
         GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 dark ? new int[]{0xFF1A2333, 0xFF0F141D} : new int[]{0xFFFFFFFF, 0xFFEDE6D6});
         hg.setCornerRadius(dp(26));
         hero.setBackground(hg);
+        hero.setClipToOutline(true);
+
+        // سطح عرض CarPlay داخل النافذة (الدنقل مباشرة)
+        cpView = new android.view.TextureView(this);
+        cpView.setVisibility(View.INVISIBLE);
+        hero.addView(cpView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cpView.setOnTouchListener((v, e) -> {
+            if (dongle == null || !dongle.isRunning()) return false;
+            int act = e.getActionMasked();
+            int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
+                    : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
+            if (a > 0) dongle.touch(e.getX() / v.getWidth(), e.getY() / v.getHeight(), a);
+            return true;
+        });
+
+        cpOverlay = new LinearLayout(this);
+        cpOverlay.setOrientation(LinearLayout.VERTICAL);
+        cpOverlay.setGravity(Gravity.CENTER);
         TextView hIcon = text("▶", 64, cAccent, true);
         hIcon.setGravity(Gravity.CENTER);
         TextView hTitle = text("CarPlay", 40, cText, true);
         hTitle.setGravity(Gravity.CENTER);
-        carplayStatus = text(t("اضغط للفتح. للرجوع استخدم الزر العائم ☾", "Tap to open. Use the floating ☾ button to come back"), 17, cSub, false);
+        carplayStatus = text(t("اختر طريقة الفتح", "Choose how to open"), 17, cSub, false);
         carplayStatus.setGravity(Gravity.CENTER);
-        carplayStatus.setPadding(dp(30), dp(10), dp(30), 0);
-        hero.addView(hIcon);
-        hero.addView(hTitle);
-        hero.addView(carplayStatus);
-        hero.setOnClickListener(v -> openCarPlay());
+        carplayStatus.setPadding(dp(30), dp(10), dp(30), dp(16));
+        LinearLayout hb = new LinearLayout(this);
+        hb.setGravity(Gravity.CENTER);
+        TextView inWin = text(t("▶ داخل النافذة (تجريبي)", "▶ In this window (beta)"), 19, cBg, true);
+        inWin.setBackground(round(cAccent, 16));
+        inWin.setPadding(dp(22), dp(14), dp(22), dp(14));
+        inWin.setOnClickListener(v -> startInWindow());
+        TextView full = text(t("↗ Autokit كامل الشاشة", "↗ Autokit full screen"), 19, cText, true);
+        full.setBackground(round(cCard2, 16));
+        full.setPadding(dp(22), dp(14), dp(22), dp(14));
+        full.setOnClickListener(v -> openCarPlay());
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.setMargins(dp(8), 0, dp(8), 0);
+        hb.addView(inWin, bp);
+        hb.addView(full, new LinearLayout.LayoutParams(bp));
+        cpOverlay.addView(hIcon);
+        cpOverlay.addView(hTitle);
+        cpOverlay.addView(carplayStatus);
+        cpOverlay.addView(hb);
+        hero.addView(cpOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        cpStop = text("⏹", 22, 0xFFFFFFFF, true);
+        cpStop.setBackground(round(0x99000000, 14));
+        cpStop.setPadding(dp(14), dp(8), dp(14), dp(8));
+        cpStop.setVisibility(View.GONE);
+        cpStop.setOnClickListener(v -> stopInWindow());
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        sp.setMargins(dp(10), dp(10), dp(10), dp(10));
+        hero.addView(cpStop, sp);
 
         LinearLayout cards = new LinearLayout(this);
         cards.setOrientation(LinearLayout.VERTICAL);
@@ -380,7 +425,42 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // ---------- actions ----------
 
+    /** CarPlay داخل النافذة: قمبر قمر يكلم الدنقل بنفسه بدل Autokit. */
+    private void startInWindow() {
+        if (dongle != null && dongle.isRunning()) return;
+        if (CarlinkDongle.find(this) == null) { carplayStatus.setText(t("الدنقل غير موصول", "Dongle not connected")); return; }
+        try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(AUTOKIT); } catch (Throwable ignored) { }
+        cpView.setVisibility(View.VISIBLE);
+        carplayStatus.setText(t("جاري الاتصال بالدنقل…", "Connecting to dongle…"));
+        cpView.post(() -> {
+            android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
+            if (st == null) { cpView.postDelayed(this::startInWindow, 400); return; }
+            int w = cpView.getWidth() & ~1, h = cpView.getHeight() & ~1;
+            st.setDefaultBufferSize(w, h);
+            dongle = new CarlinkDongle(this, w, h, new CarlinkDongle.Ui() {
+                @Override public void status(String s) { ui.post(() -> { if (!s.isEmpty()) carplayStatus.setText(s); }); }
+                @Override public void videoStarted() { ui.post(() -> { cpOverlay.setVisibility(View.GONE); cpStop.setVisibility(View.VISIBLE); }); }
+            });
+            dongle.start(new android.view.Surface(st));
+        });
+    }
+
+    private void stopInWindow() {
+        if (dongle != null) dongle.stop();
+        dongle = null;
+        cpOverlay.setVisibility(View.VISIBLE);
+        cpStop.setVisibility(View.GONE);
+        cpView.setVisibility(View.INVISIBLE);
+        carplayStatus.setText(t("توقف CarPlay داخل النافذة", "In-window CarPlay stopped"));
+    }
+
+    @Override protected void onDestroy() {
+        if (dongle != null) dongle.stop();
+        super.onDestroy();
+    }
+
     private void openCarPlay() {
+        if (dongle != null && dongle.isRunning()) stopInWindow();
         if (!launch(AUTOKIT)) carplayStatus.setText(t("تطبيق Autokit غير مثبت", "Autokit is not installed"));
     }
 
