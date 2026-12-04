@@ -489,8 +489,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
             if (st == null) { cpView.postDelayed(this::startInWindow, 400); return; }
             // نطلب من CarPlay صورة أكبر من المربع ثم نصغّرها، فتصغر الأيقونات وتصير أوضح.
-            float sc = Math.min(prefs.getFloat("cpScale", 1.0f), 1920f / Math.max(1, cpView.getWidth()));
-            int w = Math.round(cpView.getWidth() * sc) & ~1, h = Math.round(cpView.getHeight() * sc) & ~1;
+            int pw = Math.max(1, cpView.getWidth()), ph = Math.max(1, cpView.getHeight());
+            int cw = prefs.getInt("cpWidth", 0);
+            float sc = cw > 0 ? cw / (float) pw : 1f;
+            int w = Math.round(pw * sc) & ~1, h = Math.round(ph * sc) & ~1;
             st.setDefaultBufferSize(w, h);
             dongle = new CarlinkDongle(this, w, h, prefs.getInt("cpDpi", 160), new CarlinkDongle.Ui() {
                 @Override public void status(String s) {
@@ -756,15 +758,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             FloatingButtonService.setEnabled(this, !fl);
             if (fl) stopService(new Intent(this, FloatingButtonService.class));
         }, dlg));
-        float cs = prefs.getFloat("cpScale", 1.0f);
+        int cw = prefs.getInt("cpWidth", 0);
         int cd = prefs.getInt("cpDpi", 160);
-        String cpName = cs > 1.01f ? t("دقة عالية (تجريبي)", "High-res (beta)") : cd < 160 ? t("أيقونات أصغر", "Smaller icons") : t("عادي", "Normal");
-        v.addView(setRow(t("حجم CarPlay: ", "CarPlay size: ") + cpName, () -> {
-            // عادي ← أيقونات أصغر (dpi أقل) ← دقة عالية ← عادي
-            if (cs <= 1.01f && cd >= 160) prefs.edit().putFloat("cpScale", 1.0f).putInt("cpDpi", 120).apply();
-            else if (cs <= 1.01f) prefs.edit().putFloat("cpScale", 1.5f).putInt("cpDpi", 160).apply();
-            else prefs.edit().putFloat("cpScale", 1.0f).putInt("cpDpi", 160).apply();
-        }, dlg));
+        v.addView(setRow(t("دقة CarPlay: ", "CarPlay resolution: ") + resName(cw) + "  ▾", () -> pickRes(), dlg));
+        v.addView(setRow(t("حجم الأيقونات (DPI): ", "Icon density (DPI): ") + cd + "  ▾", () -> pickDpi(), dlg));
         float mg = prefs.getFloat("micGain", 2.0f);
         v.addView(setRow(t("حساسية المايك: ", "Mic gain: ") + "×" + (int) mg, () ->
                 prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply(), dlg));
@@ -779,6 +776,56 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(ver);
         dlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle(t("الإعدادات", "Settings")).setView(v)
                 .setPositiveButton(t("تم", "Done"), null).show();
+    }
+
+    private static final int[] RES_W = {0, 1056, 1440, 1920, 2016, 2112, 2208};
+    private static final int[] DPI = {200, 160, 140, 120, 100, 80};
+
+    private String resName(int w) {
+        if (w <= 0) return t("تلقائي (مقاس النافذة)", "Auto (window size)");
+        int pw = cpView != null && cpView.getWidth() > 0 ? cpView.getWidth() : 1376;
+        int ph = cpView != null && cpView.getHeight() > 0 ? cpView.getHeight() : 790;
+        return w + "×" + (Math.round(ph * (w / (float) pw)) & ~1);
+    }
+
+    private void pickRes() {
+        int cur = prefs.getInt("cpWidth", 0);
+        String[] items = new String[RES_W.length];
+        int sel = 0;
+        for (int i = 0; i < RES_W.length; i++) {
+            items[i] = resName(RES_W[i]);
+            if (RES_W[i] == cur) sel = i;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("دقة CarPlay — الأكبر = أيقونات أصغر", "CarPlay resolution — larger = smaller icons"))
+                .setSingleChoiceItems(items, sel, (d, i) -> {
+                    prefs.edit().putInt("cpWidth", RES_W[i]).apply();
+                    d.dismiss();
+                    applyCpSize();
+                }).setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
+    private void pickDpi() {
+        int cur = prefs.getInt("cpDpi", 160);
+        String[] items = new String[DPI.length];
+        int sel = 1;
+        for (int i = 0; i < DPI.length; i++) {
+            items[i] = DPI[i] + (DPI[i] == 160 ? t("  (الافتراضي)", "  (default)") : DPI[i] < 160 ? t("  أصغر", "  smaller") : t("  أكبر", "  larger"));
+            if (DPI[i] == cur) sel = i;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("حجم الأيقونات (DPI) — الأقل = أصغر", "Icon density (DPI) — lower = smaller"))
+                .setSingleChoiceItems(items, sel, (d, i) -> {
+                    prefs.edit().putInt("cpDpi", DPI[i]).apply();
+                    d.dismiss();
+                    applyCpSize();
+                }).setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
+    // يفتح CarPlay في النافذة بالمقاس الجديد عشان تشوف الفرق مباشرة.
+    private void applyCpSize() {
+        if ("carplay".equals(paneMode)) stopInWindow();
+        ui.postDelayed(this::showCarPlayPane, 900);
     }
 
     private View setRow(String label, Runnable r, AlertDialog[] dlg) {
