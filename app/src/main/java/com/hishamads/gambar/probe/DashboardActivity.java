@@ -212,6 +212,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private void renderTires(CarData d) {
         if (tirePod[0] == null) return;
+        // بطاقات الإطارات تظهر فقط إذا انربطت بقراءة حقيقية من السيارة.
+        boolean linked = !prefs.getString("tireMapP", "").isEmpty() || !prefs.getString("tireMapT", "").isEmpty();
+        for (LinearLayout pod : tirePod) pod.setVisibility(linked ? View.VISIBLE : View.GONE);
+        if (!linked) return;
         double sum = 0; int n = 0;
         for (double v : d.tireP) if (!Double.isNaN(v)) { sum += v; n++; }
         double avg = n > 0 ? sum / n : 0;
