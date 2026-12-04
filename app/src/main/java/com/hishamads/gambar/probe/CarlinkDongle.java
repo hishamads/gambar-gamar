@@ -52,7 +52,14 @@ public class CarlinkDongle {
     private final int width, height;
     private final java.util.concurrent.ExecutorService touchExec = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    public CarlinkDongle(Context ctx, int width, int height, Ui ui) {
+    private final int dpi;
+    /** عدّادات تشخيص اللمس: كم لمسة انرسلت وكم فشلت، وآخر نوع رسالة وصل من الدنقل. */
+    public volatile int touchOk, touchFail, lastType;
+
+    public CarlinkDongle(Context ctx, int width, int height, Ui ui) { this(ctx, width, height, 160, ui); }
+
+    public CarlinkDongle(Context ctx, int width, int height, int dpi, Ui ui) {
+        this.dpi = dpi;
         this.ctx = ctx.getApplicationContext();
         this.width = width;
         this.height = height;
@@ -110,7 +117,7 @@ public class CarlinkDongle {
     }
 
     private void init() {
-        sendNumber("/tmp/screen_dpi", 160);
+        sendNumber("/tmp/screen_dpi", dpi);
         ByteBuffer o = le(28);
         o.putInt(width).putInt(height).putInt(30).putInt(5).putInt(49152).putInt(2).putInt(2);
         send(T_OPEN, o.array());
@@ -159,6 +166,7 @@ public class CarlinkDongle {
     }
 
     private void handle(int type, byte[] d) {
+        if (type != T_VIDEO && type != T_AUDIO) lastType = type;
         switch (type) {
             case T_PLUGGED: {
                 int phone = d != null && d.length >= 4 ? ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getInt(0) : -1;
@@ -209,7 +217,7 @@ public class CarlinkDongle {
         if (!running) return;
         ByteBuffer t = le(16);
         t.putInt(action).putInt(clamp(x)).putInt(clamp(y)).putInt(0);
-        touchExec.execute(() -> send(T_TOUCH, t.array()));
+        touchExec.execute(() -> { if (send(T_TOUCH, t.array())) touchOk++; else touchFail++; });
     }
 
     private static int clamp(float v) { return Math.max(0, Math.min(10000, Math.round(v * 10000))); }

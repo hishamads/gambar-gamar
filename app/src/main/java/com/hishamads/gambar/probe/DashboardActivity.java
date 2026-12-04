@@ -471,10 +471,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
             if (st == null) { cpView.postDelayed(this::startInWindow, 400); return; }
             // نطلب من CarPlay صورة أكبر من المربع ثم نصغّرها، فتصغر الأيقونات وتصير أوضح.
-            float sc = Math.min(1.5f, 1920f / Math.max(1, cpView.getWidth()));
+            float sc = Math.min(prefs.getFloat("cpScale", 1.0f), 1920f / Math.max(1, cpView.getWidth()));
             int w = Math.round(cpView.getWidth() * sc) & ~1, h = Math.round(cpView.getHeight() * sc) & ~1;
             st.setDefaultBufferSize(w, h);
-            dongle = new CarlinkDongle(this, w, h, new CarlinkDongle.Ui() {
+            dongle = new CarlinkDongle(this, w, h, prefs.getInt("cpDpi", 160), new CarlinkDongle.Ui() {
                 @Override public void status(String s) { ui.post(() -> { if (!s.isEmpty()) carplayStatus.setText(s); }); }
                 @Override public void videoStarted() { ui.post(() -> { if ("carplay".equals(paneMode)) cpOverlay.setVisibility(View.GONE); }); }
             });
@@ -556,6 +556,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
                 : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
         if (a > 0 && w > 0 && h > 0) dongle.touch(e.getX() / w, e.getY() / h, a);
+        if (a == 16 && prefs.getBoolean("touchDiag", true)) {
+            final CarlinkDongle dg = dongle;
+            ui.postDelayed(() -> { if (dg != null) paneClose.setText(t("✕  إغلاق", "✕  Close") + "   لمس ✓" + dg.touchOk + " ✗" + dg.touchFail
+                    + String.format(Locale.ROOT, "  (%.2f,%.2f) نوع %X", e.getX() / w, e.getY() / h, dg.lastType)); }, 150);
+        }
     }
 
     private void hideAllPanes() {
@@ -722,6 +727,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(setRow(t("الزر العائم: ", "Floating button: ") + (fl ? t("شغّال", "On") : t("طافي", "Off")), () -> {
             FloatingButtonService.setEnabled(this, !fl);
             if (fl) stopService(new Intent(this, FloatingButtonService.class));
+        }, dlg));
+        float cs = prefs.getFloat("cpScale", 1.0f);
+        int cd = prefs.getInt("cpDpi", 160);
+        String cpName = cs > 1.01f ? t("دقة عالية (تجريبي)", "High-res (beta)") : cd < 160 ? t("أيقونات أصغر", "Smaller icons") : t("عادي", "Normal");
+        v.addView(setRow(t("حجم CarPlay: ", "CarPlay size: ") + cpName, () -> {
+            // عادي ← أيقونات أصغر (dpi أقل) ← دقة عالية ← عادي
+            if (cs <= 1.01f && cd >= 160) prefs.edit().putFloat("cpScale", 1.0f).putInt("cpDpi", 120).apply();
+            else if (cs <= 1.01f) prefs.edit().putFloat("cpScale", 1.5f).putInt("cpDpi", 160).apply();
+            else prefs.edit().putFloat("cpScale", 1.0f).putInt("cpDpi", 160).apply();
         }, dlg));
         v.addView(setRow(t("⟳ تحديث التطبيق", "⟳ Update app"), () ->
                 startActivity(new Intent(this, MainActivity.class).putExtra("update", true)), dlg));
