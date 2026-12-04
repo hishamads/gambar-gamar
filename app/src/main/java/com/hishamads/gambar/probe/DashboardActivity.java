@@ -1310,8 +1310,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         android.widget.EditText e = new android.widget.EditText(this);
         e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.setText(s);
-        e.setTextSize(20);
+        e.setTextSize(22);
         e.setGravity(Gravity.CENTER);
+        // خانة واضحة: كتابة سوداء على مربع رمادي فاتح بإطار برتقالي.
+        e.setTextColor(0xFF111111);
+        e.setHintTextColor(0xFF999999);
+        e.setHint("—");
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(0xFFF2F3F6);
+        bgd.setCornerRadius(dp(10));
+        bgd.setStroke(dp(2), cAccent);
+        e.setBackground(bgd);
+        e.setPadding(dp(8), dp(8), dp(8), dp(8));
+        e.setSelectAllOnFocus(true);
         return e;
     }
 
