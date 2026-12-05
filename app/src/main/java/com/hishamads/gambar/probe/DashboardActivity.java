@@ -853,6 +853,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 }
             });
             dongle.night = cpNight();
+            dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);
         });
     }
@@ -1006,6 +1007,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if ("usb".equals(old) && !"usb".equals(key) && usbP != null) usbP.pause();
         if ("radio".equals(old) && !"radio".equals(key) && radio != null) radio.toggle(true);
         if ("carplay".equals(old) && !"carplay".equals(key) && dongle != null && dongle.isRunning()) dongle.mediaCommand(202);
+        if (dongle != null) dongle.setTakeFocus(!"bt".equals(key));
         if ("bt".equals(old) && !"bt".equals(key)) { if (bt == null) bt = new BtMusic(this); if (bt.playPause(true)) btPaused = true; }
         switch (key) {
             case "carplay": startCarPlayBg(); break;

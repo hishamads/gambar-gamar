@@ -335,6 +335,11 @@ public class CarlinkDongle {
         synchronized (streamCount) { Integer c = streamCount.get(key); streamCount.put(key, c == null ? 1 : c + 1); }
         if (decode < 1 || decode >= DECODE.length) { badDecode++; return; }
         audioPackets++;
+        if (dropTracks) {
+            dropTracks = false;
+            for (android.media.AudioTrack x : tracks.values()) { try { x.stop(); x.release(); } catch (Throwable ignored) { } }
+            tracks.clear();
+        }
         android.media.AudioTrack t = tracks.get(key);
         if (t == null) {
             int rate = DECODE[decode][0];
@@ -351,7 +356,7 @@ public class CarlinkDongle {
                     .setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
             t.play();
             tracks.put(key, t);
-            if (!focus) {
+            if (!focus && takeFocus) {
                 focus = true;
                 try {
                     android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
@@ -413,6 +418,23 @@ public class CarlinkDongle {
     }
 
     private void stopMic() { micOn = false; }
+
+    /**
+     * هل CarPlay يمسك صوت السيارة؟ لما يكون المصدر بلوتوث السيارة (جوال ثاني) نتركه،
+     * وإلا نظام السيارة يكتم البلوتوث (يشتغل بدون صوت). توجيه CarPlay يظل يطلع فوقه.
+     */
+    public volatile boolean takeFocus = true;
+    private volatile boolean dropTracks;
+
+    public void setTakeFocus(boolean take) {
+        takeFocus = take;
+        if (take) return;
+        dropTracks = true; // تُغلق المسارات في خيط الصوت نفسه
+        if (focus) {
+            focus = false;
+            try { ((android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE)).abandonAudioFocus(null); } catch (Throwable ignored) { }
+        }
+    }
 
     private void releaseAudio() {
         stopMic();
