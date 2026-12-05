@@ -493,15 +493,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         railBtns.setOrientation(LinearLayout.VERTICAL);
         rail.addView(railBtns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         View cpBtn = railButton("▶", "CarPlay", v -> showCarPlayPane());
-        cpBtn.setOnLongClickListener(v -> { openCarPlay(); return true; });
+        cpBtn.setOnLongClickListener(v -> { openChooser("carplay"); return true; });
         railBtns.addView(cpBtn);
         View dkBtn = railButton("🧭", t("ملك الصحراء", "Desert King"), v -> showDesertPane());
-        dkBtn.setOnLongClickListener(v -> { openDesertKing(); return true; });
+        dkBtn.setOnLongClickListener(v -> { openChooser("dk"); return true; });
         railBtns.addView(dkBtn);
         View ytBtn = railButton("▶︎", "YouTube", v -> showYouTubePane());
-        ytBtn.setOnLongClickListener(v -> { String yt = findPkg("youtube"); if (yt != null) launch(yt); return true; });
+        ytBtn.setOnLongClickListener(v -> { openChooser("yt"); return true; });
         railBtns.addView(ytBtn);
-        railBtns.addView(railButton("⬒", t("CarPlay + يوتيوب", "CarPlay + YouTube"), v -> showSplitPane()));
         railBtns.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         railBtns.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         railBtns.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
@@ -1534,7 +1533,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void closePane() {
         if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
-        else if (("yt".equals(paneMode) || "split".equals(paneMode)) && ytView != null) { killWeb(ytView); ytView = null; }
+        else if (("yt".equals(paneMode) || ("split".equals(paneMode) && "yt".equals(splitBottom))) && ytView != null) { killWeb(ytView); ytView = null; }
+        else if ("split".equals(paneMode) && "dk".equals(splitBottom) && dkView != null) { killWeb(dkView); dkView = null; }
         if (fullscreen) setFullscreen(false);
         showIdle();
     }
@@ -1584,6 +1584,47 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // ---------- التقسيم: CarPlay فوق ويوتيوب تحت ----------
     private View splitHandle;
+    /** التطبيق اللي تحت CarPlay في التقسيم: يوتيوب أو ملك الصحراء. */
+    private String splitBottom = "yt";
+
+    private View bottomView() { return "dk".equals(splitBottom) ? dkView : ytView; }
+
+    private String appName(String k) {
+        return "carplay".equals(k) ? "CarPlay" : "dk".equals(k) ? t("ملك الصحراء", "Desert King") : t("يوتيوب", "YouTube");
+    }
+
+    private void showPane(String k) {
+        if ("carplay".equals(k)) showCarPlayPane(); else if ("dk".equals(k)) showDesertPane(); else showYouTubePane();
+    }
+
+    /**
+     * الضغط المطوّل على زر في الشريط: نفس النافذة، أو نافذة جديدة مع اللي مفتوح (CarPlay فوق والثاني تحت)،
+     * أو التطبيق الأصلي بكامل الشاشة.
+     */
+    private void openChooser(String k) {
+        String cur = "split".equals(paneMode) ? "split" : paneMode;
+        List<String> labels = new ArrayList<>();
+        List<Runnable> acts = new ArrayList<>();
+        labels.add("▣  " + t("في نفس النافذة", "In the same window"));
+        acts.add(() -> showPane(k));
+        String other = "carplay".equals(k) ? ("yt".equals(cur) || "dk".equals(cur) ? cur : null) : ("carplay".equals(cur) ? "carplay" : null);
+        if ("split".equals(cur) && !"carplay".equals(k)) other = "carplay";
+        if (other != null && !other.equals(k)) {
+            final String bottom = "carplay".equals(k) ? other : k;
+            labels.add("⬒  " + t("نافذة جديدة مع ", "New window with ") + appName(other) + t("  (فوق وتحت)", "  (top / bottom)"));
+            acts.add(() -> showSplitPane(bottom));
+        }
+        labels.add("⛶  " + t("التطبيق الأصلي بكامل الشاشة", "Original app full screen"));
+        acts.add(() -> {
+            if ("carplay".equals(k)) openCarPlay();
+            else if ("dk".equals(k)) openDesertKing();
+            else { String yt = findPkg("youtube"); if (yt != null) launch(yt); }
+        });
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(appName(k))
+                .setItems(labels.toArray(new String[0]), (d, i) -> acts.get(i).run())
+                .setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
     private LinearLayout splitBtns;
 
     /** يوزّع النافذة: CarPlay فوق ويوتيوب تحت، وبينهم مقبض يتسحب فوق وتحت. */
@@ -1595,7 +1636,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             int top = Math.round(H * frac) - gh / 2;
             cpView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top, Gravity.TOP));
             cpOverlay.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top, Gravity.TOP));
-            if (ytView != null) ytView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, H - top - gh, Gravity.BOTTOM));
+            View bv = bottomView();
+            if (bv != null) bv.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, H - top - gh, Gravity.BOTTOM));
             ensureSplitHandle();
             FrameLayout.LayoutParams g = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gh, Gravity.TOP);
             g.topMargin = top;
@@ -1613,6 +1655,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 cpView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             cpOverlay.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             if (ytView != null) ytView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (dkView != null) dkView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             if (splitHandle != null) splitHandle.setVisibility(View.GONE);
             if (splitBtns != null) splitBtns.setVisibility(View.GONE);
         }
@@ -1620,7 +1663,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void ensureSplitHandle() {
-        if (splitHandle != null && splitHandle.getParent() == heroFrame) return;
+        if (splitHandle != null && splitHandle.getParent() == heroFrame) {
+            ((TextView) splitBtns.getChildAt(1)).setText("⤢ " + appName(splitBottom));
+            return;
+        }
         FrameLayout g = new FrameLayout(this);
         g.setBackgroundColor(0xCC070A14);
         View pill = new View(this);
@@ -1650,7 +1696,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         // أزرار على يوتيوب: تكبير CarPlay أو يوتيوب لوحده.
         splitBtns = new LinearLayout(this);
         splitBtns.addView(miniBtn("⤢ CarPlay", v -> showCarPlayPane()));
-        splitBtns.addView(miniBtn("⤢ " + t("يوتيوب", "YouTube"), v -> showYouTubePane()));
+        splitBtns.addView(miniBtn("⤢ " + appName(splitBottom), v -> showPane(splitBottom)));
         heroFrame.addView(splitBtns);
     }
 
@@ -1670,12 +1716,22 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     /** CarPlay ويوتيوب مع بعض: CarPlay فوق ويوتيوب تحت. */
-    private void showSplitPane() {
+    private void showSplitPane() { showSplitPane(splitBottom); }
+
+    private void showSplitPane(String bottom) {
         hideAllPanes();
+        splitBottom = bottom;
         paneMode = "split";
         paneClose.setVisibility(View.VISIBLE);
-        ensureYouTube();
-        ytView.setVisibility(View.VISIBLE);
+        if ("dk".equals(bottom)) {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION}, 5);
+            if (dkView == null) createDesertView();
+            dkView.setVisibility(View.VISIBLE);
+        } else {
+            ensureYouTube();
+            ytView.setVisibility(View.VISIBLE);
+        }
         cpView.setVisibility(View.VISIBLE);
         cpOverlay.setVisibility(View.VISIBLE);
         heroFrame.post(() -> {
