@@ -822,9 +822,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         // مقبض بين النافذة والبطاقات: اسحبه يمين ويسار لتغيير المقاس، وضغطتين ترجع الافتراضي.
         View grip = splitGrip(hero, hp, cards);
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT);
-        if (driverLeft) { body.addView(hero, hp); body.addView(grip, gp); body.addView(cards, cp); }
-        else { body.addView(cards, cp); body.addView(grip, gp); body.addView(hero, hp); }
+        LinearLayout.LayoutParams gripLp = new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT);
+        if (driverLeft) { body.addView(hero, hp); body.addView(grip, gripLp); body.addView(cards, cp); }
+        else { body.addView(cards, cp); body.addView(grip, gripLp); body.addView(hero, hp); }
 
         setContentView(rootFrame);
         tickClockOnly();
