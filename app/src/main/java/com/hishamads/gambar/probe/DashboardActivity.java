@@ -601,6 +601,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         ttl.addView(mediaArtist);
         now.addView(ttl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         c2.addView(now);
+        mediaNow = now;
         mediaProg = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         mediaProg.setMax(1000);
         mediaProg.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
@@ -618,6 +619,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         keys.addView(pill("⏯", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)));
         keys.addView(pill("⏭", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)));
         c2.addView(keys);
+        mediaKeys = keys;
         // أزرار إضافية حسب المصدر: للفلاش (عشوائي، تكرار، قائمة) وللراديو (الموجة، بحث، فتح الراديو).
         mediaExtra = new LinearLayout(this);
         mediaExtra.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -850,7 +852,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private final TextView[] srcChips = new TextView[4];
     private TextView mediaDiag;
-    private LinearLayout mediaExtra;
+    private LinearLayout mediaExtra, mediaNow, mediaKeys;
+
+    /** البطاقة مختصرة (المصادر والصوت فقط) لما يكون CarPlay هو المصدر ونافذته ظاهرة: أغانيه تتحكم فيها من نافذته. */
+    private void compactCard(boolean c) {
+        int v = c ? View.GONE : View.VISIBLE;
+        mediaNow.setVisibility(v);
+        mediaKeys.setVisibility(v);
+        mediaTime.setVisibility(v);
+        mediaExtra.setVisibility(v);
+        if (c) mediaProg.setVisibility(View.GONE);
+    }
     private String lastExtra = "";
     private UsbPlayer usbP;
     private CarRadio radio;
@@ -878,6 +890,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if ("usb".equals(old) && !"usb".equals(key) && usbP != null) usbP.pause();
         if ("radio".equals(old) && !"radio".equals(key) && radio != null) radio.toggle(true);
         if ("carplay".equals(old) && !"carplay".equals(key) && dongle != null && dongle.isRunning()) dongle.mediaCommand(202);
+        if ("bt".equals(old) && !"bt".equals(key)) { if (bt == null) bt = new BtMusic(this); if (bt.playPause(true)) btPaused = true; }
         switch (key) {
             case "carplay": startCarPlayBg(); break;
             case "radio": radio().connect(); radio.toggle(false); radioPaused = false; break;
@@ -1097,13 +1110,20 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         }
         String ek = sk + ("usb".equals(sk) && usbP != null ? ":" + usbP.shuffle + usbP.repeat : "");
         if (!ek.equals(lastExtra)) { buildExtra(sk); lastExtra = ek; }
+        boolean compact = "carplay".equals(sk) && "carplay".equals(paneMode);
+        compactCard(compact);
+        if (compact) {
+            if (mediaDiag != null) mediaDiag.setText(t("أغاني CarPlay تتحكم فيها من نافذته", "Control CarPlay music in its window"));
+            return;
+        }
         if ("usb".equals(sk) || "radio".equals(sk)) { showOtherSource(sk); return; }
         boolean sel = srcIsCp();
         boolean cp = sel && dongle != null && dongle.isRunning();
         boolean has = cp && !songName.isEmpty();
-        mediaTitle.setText(has ? songName : !sel ? t("أغاني الجوال عبر بلوتوث السيارة", "Phone music via car Bluetooth")
+        String btDev = !sel && bt != null ? bt.deviceName() : "";
+        mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("أغاني الجوال عبر بلوتوث السيارة", "Phone music via car Bluetooth") : "📱 " + btDev)
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));
-        mediaArtist.setText(has ? songArtist : "");
+        mediaArtist.setText(has ? songArtist : !sel ? (btPaused ? "⏸ " : "▶ ") + t("بلوتوث السيارة", "Car Bluetooth") : "");
         boolean cov = has && songCover != null;
         if (cov) mediaCover.setImageBitmap(songCover);
         else mediaCover.setImageDrawable(null);

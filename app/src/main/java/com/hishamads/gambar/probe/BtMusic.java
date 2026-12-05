@@ -70,6 +70,26 @@ public class BtMusic {
         try { m.invoke(svc); return true; } catch (Throwable e) { info = "BT ✗ " + m.getName() + ": " + (e.getCause() != null ? e.getCause() : e).getClass().getSimpleName(); return false; }
     }
 
+    private Method mName;
+    private boolean nameLooked;
+
+    /** اسم الجوال المتصل ببلوتوث السيارة، لو الخدمة تعطيه. */
+    public String deviceName() {
+        if (svc == null) { connect(); return ""; }
+        if (!nameLooked) {
+            nameLooked = true;
+            try {
+                for (Method m : svc.getClass().getMethods()) {
+                    String n = m.getName().toLowerCase(Locale.ROOT);
+                    if (m.getParameterTypes().length == 0 && m.getReturnType() == String.class && n.startsWith("get")
+                            && (n.contains("connect") || n.contains("remote") || n.contains("device")) && n.contains("name")) { mName = m; break; }
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (mName == null) return "";
+        try { Object o = mName.invoke(svc); return o == null ? "" : o.toString().trim(); } catch (Throwable e) { return ""; }
+    }
+
     public boolean next() { connect(); return call(mNext); }
     public boolean prev() { connect(); return call(mPrev); }
     /** paused = الحالة المطلوبة بعد الضغط. */
