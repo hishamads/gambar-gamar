@@ -653,6 +653,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         now.addView(ttl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         c2.addView(now);
         mediaNow = now;
+        // في البلوتوث: الضغط على اسم الجوال يفتح شاشة البلوتوث في السيارة (الربط والتبديل هناك).
+        now.setOnClickListener(v -> { if ("bt".equals(src())) openBtApp(); });
         mediaProg = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         mediaProg.setMax(1000);
         mediaProg.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
@@ -1031,8 +1033,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn("📂 " + t("القائمة", "List"), v -> usbList()));
             mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
         } else if ("bt".equals(s)) {
-            mediaExtra.addView(extraBtn("🔄 " + t("إعادة الربط", "Reconnect"), v -> btDevices()));
-            mediaExtra.addView(extraBtn("⚙ " + t("بلوتوث السيارة", "Car Bluetooth"), v -> openBtApp()));
         } else if ("radio".equals(s)) {
             mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
             mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
@@ -1283,9 +1283,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (!sel && bt == null) { bt = new BtMusic(this); bt.connect(); }
         String btDev = !sel ? btl().currentName() : "";
         if (!sel && btDev.isEmpty() && bt != null) btDev = bt.deviceName();
-        mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("ما فيه جوال متصل بالبلوتوث", "No phone connected") : "📱 " + btDev)
+        mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("لا يوجد اتصال", "Not connected") : "📱 " + btDev)
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));
-        mediaArtist.setText(has ? songArtist : !sel ? (btPaused ? "⏸ " : "▶ ") + t("بلوتوث السيارة", "Car Bluetooth") : "");
+        mediaArtist.setText(has ? songArtist : !sel && !btDev.isEmpty() ? (btPaused ? "⏸ " : "▶ ") + t("بلوتوث السيارة", "Car Bluetooth") : "");
         boolean cov = has && songCover != null;
         if (cov) mediaCover.setImageBitmap(songCover);
         else mediaCover.setImageDrawable(null);
