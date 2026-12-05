@@ -45,6 +45,7 @@ public class BtMusic {
                             catch (Throwable x) { data.setDataPosition(pos); e.append("raw ").append(data.dataAvail()); }
                         } catch (Throwable ignored) { }
                         synchronized (events) { events.addFirst(e.toString()); while (events.size() > 40) events.removeLast(); }
+                        onEvent(e.toString());
                         if (reply != null) reply.writeNoException();
                         return true;
                     }
@@ -122,6 +123,8 @@ public class BtMusic {
                 allMethods = all.toString();
                 loader = cl;
                 listen(cl);
+                // نطلب من الخدمة ترسل أحداث الأغاني، ومعلومات الأغنية الحالية وحالتها.
+                cmd(ZH_REGISTER_PLAY_CALLBACK); cmd(ZH_REQUEST_ID3); cmd(ZH_REQUEST_PLAY_STATE);
                 for (Method m : itf.getMethods()) {
                     String n = m.getName().toLowerCase(Locale.ROOT);
                     boolean noArg = m.getParameterTypes().length == 0;
@@ -153,6 +156,13 @@ public class BtMusic {
     /** اسم الجوال المتصل ببلوتوث السيارة، لو الخدمة تعطيه. */
     public String deviceName() {
         if (svc == null) { connect(); return ""; }
+        String cd = get("getConnectDevice");
+        if (!cd.isEmpty() && !cd.equals("null")) {
+            if (cd.trim().startsWith("{")) { String n = pick(cd, "name", "deviceName", "remoteName", "value0"); if (!n.isEmpty()) return n; }
+            else if (cd.trim().startsWith("[")) {
+                try { org.json.JSONObject o = new org.json.JSONArray(cd).getJSONObject(0); String n = o.optString("name", o.optString("deviceName", "")); if (!n.isEmpty()) return n; } catch (Throwable ignored) { }
+            } else return cd.trim();
+        }
         if (!nameLooked) {
             nameLooked = true;
             try {
@@ -206,11 +216,61 @@ public class BtMusic {
         return false;
     }
 
-    public boolean next() { connect(); return call(mNext); }
-    public boolean prev() { connect(); return call(mPrev); }
+    // ---------- أوامر خدمة البلوتوث في السيارة (ZHConstant) ----------
+    static final int ZH_NEXT = 17, ZH_PREV = 18, ZH_PLAY = 19, ZH_PAUSE = 20, ZH_REQUEST_ID3 = 24, ZH_REQUEST_PLAY_STATE = 25, ZH_REGISTER_PLAY_CALLBACK = 32;
+    public volatile String title = "", artist = "", album = "";
+    public volatile int playState = -1;
+
+    /** setCmd(رقم، "", "") */
+    public boolean cmd(int c) {
+        if (svc == null) { connect(); return false; }
+        try { svc.getClass().getMethod("setCmd", int.class, String.class, String.class).invoke(svc, c, "", ""); return true; }
+        catch (Throwable e) { info = "BT ✗ setCmd " + c + ": " + (e.getCause() != null ? e.getCause() : e).getClass().getSimpleName(); return false; }
+    }
+
+    /** getValue(مفتاح، "") */
+    public String get(String key) {
+        if (svc == null) { connect(); return ""; }
+        try { Object o = svc.getClass().getMethod("getValue", String.class, String.class).invoke(svc, key, ""); return o == null ? "" : o.toString(); }
+        catch (Throwable e) { return ""; }
+    }
+
+    /** كل القيم المعروفة، للتشخيص. */
+    public String values() {
+        StringBuilder sb = new StringBuilder();
+        for (String k : new String[]{"getConnectDevice", "getConnectState", "getA2dpState", "getPlayState", "getId3Info", "getName", "getDevices", "getCallState", "getEnableState"})
+            sb.append(k).append(" = ").append(get(k)).append('\n');
+        return sb.toString();
+    }
+
+    private static String pick(String json, String... keys) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            for (String k : keys) if (o.has(k) && !o.isNull(k)) { String v = o.optString(k, ""); if (!v.isEmpty()) return v; }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    /** الأحداث تجي بصيغة JSON مثل {"event":"onId3InfoChanged","value0":...}. */
+    private void onEvent(String e) {
+        int i = e.indexOf('{');
+        if (i < 0) return;
+        String js = e.substring(i, e.lastIndexOf('}') + 1);
+        String ev = pick(js, "event");
+        if (ev.equals("onId3InfoChanged")) {
+            String v0 = pick(js, "value0");
+            if (v0.startsWith("{")) { title = pick(v0, "title", "name", "songName"); artist = pick(v0, "artist", "singer"); album = pick(v0, "album"); }
+            else { title = v0; artist = pick(js, "value1"); album = pick(js, "value2"); }
+        } else if (ev.equals("onPlayStateChanged")) {
+            try { playState = Integer.parseInt(pick(js, "value0")); } catch (Throwable ignored) { }
+        }
+    }
+
+    public boolean next() { if (cmd(ZH_NEXT)) return true; return call(mNext); }
+    public boolean prev() { if (cmd(ZH_PREV)) return true; return call(mPrev); }
     /** paused = الحالة المطلوبة بعد الضغط. */
     public boolean playPause(boolean pause) {
-        connect();
+        if (cmd(pause ? ZH_PAUSE : ZH_PLAY)) return true;
         if (mToggle != null) return call(mToggle);
         return call(pause ? mPause : mPlay);
     }

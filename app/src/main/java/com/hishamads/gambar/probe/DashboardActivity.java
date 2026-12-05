@@ -1052,7 +1052,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 tv.setPadding(dp(20), dp(10), dp(20), dp(10));
                 StringBuilder ev = new StringBuilder();
                 synchronized (bt.events) { for (String e : bt.events) ev.append(e).append('\n'); }
-                tv.setText(t("— الأحداث (شغّل/وقّف أغنية من الجوال ثم افتح هذي النافذة) —\n", "— Events —\n") + (ev.length() == 0 ? "—\n" : ev)
+                tv.setText(t("— القيم —\n", "— Values —\n") + bt.values() + "\n" + t("— الأحداث (شغّل/وقّف أغنية من الجوال ثم افتح هذي النافذة) —\n", "— Events —\n") + (ev.length() == 0 ? "—\n" : ev)
                         + "\n" + t("— الثوابت —\n", "— Constants —\n") + t("يجمعها…", "Loading…"));
                 bg.post(() -> { String k = bt.constants(); ui.post(() -> tv.setText(tv.getText().toString().replace(t("يجمعها…", "Loading…"), k.isEmpty() ? "—" : k))); });
                 sv.addView(tv);
@@ -1228,7 +1228,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             else startCarPlayBg();
             return;
         }
-        // أولاً: أزرار AVRCP المباشرة للجوال المتصل.
+        // أولاً: أوامر خدمة بلوتوث السيارة (CMD_NEXT/PREV/PLAY/PAUSE).
+        if (bt == null) { bt = new BtMusic(this); bt.connect(); }
+        boolean zh = code == KeyEvent.KEYCODE_MEDIA_NEXT ? bt.cmd(BtMusic.ZH_NEXT) : code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? bt.cmd(BtMusic.ZH_PREV) : bt.cmd(btPaused ? BtMusic.ZH_PLAY : BtMusic.ZH_PAUSE);
+        if (zh) { if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) btPaused = !btPaused; ui.postDelayed(() -> { bt.cmd(BtMusic.ZH_REQUEST_ID3); showMedia(); }, 700); return; }
+        // ثانياً: أزرار AVRCP المباشرة للجوال المتصل.
         int av = code == KeyEvent.KEYCODE_MEDIA_NEXT ? 0x4B : code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? 0x4C : (btPaused ? 0x44 : 0x46);
         if (btl().pass(av)) { if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) btPaused = !btPaused; showMedia(); return; }
         // ثانياً: خدمة البلوتوث في السيارة نفسها.
@@ -1337,6 +1341,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("لا يوجد اتصال", "Not connected") : "📱 " + btDev)
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));
         mediaArtist.setText(has ? songArtist : !sel && !btDev.isEmpty() ? (btPaused ? "⏸ " : "▶ ") + t("بلوتوث السيارة", "Car Bluetooth") : "");
+        if (!sel && bt != null && !bt.title.isEmpty() && !btDev.isEmpty()) {
+            mediaTitle.setText(bt.title);
+            mediaArtist.setText((btPaused ? "⏸ " : "▶ ") + (bt.artist.isEmpty() ? "" : bt.artist + "  ·  ") + "📱 " + btDev);
+        }
         boolean cov = has && songCover != null;
         if (cov) mediaCover.setImageBitmap(songCover);
         else mediaCover.setImageDrawable(null);
