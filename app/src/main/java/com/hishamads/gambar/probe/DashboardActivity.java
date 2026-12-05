@@ -1007,6 +1007,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn(u.repeat == 0 ? "🔁 " + t("الكل", "All") : u.repeat == 1 ? "🔂 " + t("الأغنية", "One") : "⏹ " + t("بدون", "Off"), v -> u.cycleRepeat()));
             mediaExtra.addView(extraBtn("📂 " + t("القائمة", "List"), v -> usbList()));
             mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
+        } else if ("bt".equals(s)) {
+            mediaExtra.addView(extraBtn("🔄 " + t("إعادة الربط", "Reconnect"), v -> btDevices()));
+            mediaExtra.addView(extraBtn("⚙ " + t("بلوتوث السيارة", "Car Bluetooth"), v -> openBtApp()));
         } else if ("radio".equals(s)) {
             mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
             mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
@@ -1015,6 +1018,47 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     .setTitle(t("خدمة الراديو", "Radio service")).setMessage(radio().methodList() + "\n\n" + radio().where)
                     .setPositiveButton(t("تم", "OK"), null).show()));
         }
+    }
+
+    /** قائمة الجوالات المربوطة بالسيارة: الضغط على جوال يعيد الاتصال فيه. */
+    private void btDevices() {
+        if (bt == null) bt = new BtMusic(this);
+        List<android.bluetooth.BluetoothDevice> ds = bt.paired();
+        android.bluetooth.BluetoothDevice cur = bt.connectedDevice();
+        if (ds.isEmpty()) { openBtApp(); return; }
+        String[] names = new String[ds.size()];
+        for (int i = 0; i < ds.size(); i++) {
+            android.bluetooth.BluetoothDevice d = ds.get(i);
+            names[i] = (cur != null && cur.getAddress().equals(d.getAddress()) ? "✓ " : "📱 ") + (d.getName() != null ? d.getName() : d.getAddress());
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("الجوالات المربوطة بالسيارة", "Paired phones"))
+                .setItems(names, (dlg, i) -> {
+                    boolean ok = bt.connectTo(ds.get(i).getAddress());
+                    Toast.makeText(this, ok ? t("يعيد الاتصال…", "Reconnecting…") : t("أفتح إعدادات بلوتوث السيارة", "Opening car Bluetooth"), Toast.LENGTH_SHORT).show();
+                    if (!ok) openBtApp();
+                    ui.postDelayed(this::showMedia, 3000);
+                })
+                .setNeutralButton(t("بلوتوث السيارة", "Car Bluetooth"), (dlg, w) -> openBtApp())
+                .setNegativeButton(t("إغلاق", "Close"), null).show();
+    }
+
+    /** يفتح شاشة البلوتوث الأصلية في السيارة (للربط بجوال جديد). */
+    private void openBtApp() {
+        try {
+            Intent li = getPackageManager().getLaunchIntentForPackage("com.zhonghong.bluetooth");
+            if (li != null) { startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo r : getPackageManager().queryIntentActivities(q, 0)) {
+                String p = r.activityInfo.packageName.toLowerCase(Locale.ROOT), n = r.activityInfo.name.toLowerCase(Locale.ROOT);
+                if (p.contains("bluetooth") || p.contains(".bt") || n.contains("bluetooth")) {
+                    startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setClassName(r.activityInfo.packageName, r.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return;
+                }
+            }
+            startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable ignored) { }
     }
 
     /** يفتح تطبيق الراديو الأصلي في السيارة. */
@@ -1210,6 +1254,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         boolean sel = srcIsCp();
         boolean cp = sel && dongle != null && dongle.isRunning();
         boolean has = cp && !songName.isEmpty();
+        if (!sel && bt == null) { bt = new BtMusic(this); bt.connect(); }
         String btDev = !sel && bt != null ? bt.deviceName() : "";
         mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("أغاني الجوال عبر بلوتوث السيارة", "Phone music via car Bluetooth") : "📱 " + btDev)
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));

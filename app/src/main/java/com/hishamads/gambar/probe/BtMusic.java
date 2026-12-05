@@ -86,8 +86,47 @@ public class BtMusic {
                 }
             } catch (Throwable ignored) { }
         }
-        if (mName == null) return "";
-        try { Object o = mName.invoke(svc); return o == null ? "" : o.toString().trim(); } catch (Throwable e) { return ""; }
+        if (mName != null) {
+            try { Object o = mName.invoke(svc); if (o != null && !o.toString().trim().isEmpty()) return o.toString().trim(); } catch (Throwable ignored) { }
+        }
+        android.bluetooth.BluetoothDevice d = connectedDevice();
+        return d != null && d.getName() != null ? d.getName() : "";
+    }
+
+    /** الجهاز المتصل حالياً من بلوتوث أندرويد (لو السيارة تستخدمه). */
+    public android.bluetooth.BluetoothDevice connectedDevice() {
+        for (android.bluetooth.BluetoothDevice d : paired()) {
+            try { if ((Boolean) d.getClass().getMethod("isConnected").invoke(d)) return d; } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
+    /** الأجهزة المربوطة بالسيارة. */
+    public java.util.List<android.bluetooth.BluetoothDevice> paired() {
+        java.util.List<android.bluetooth.BluetoothDevice> r = new java.util.ArrayList<>();
+        try {
+            android.bluetooth.BluetoothAdapter a = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (a != null && a.getBondedDevices() != null) r.addAll(a.getBondedDevices());
+        } catch (Throwable ignored) { }
+        return r;
+    }
+
+    /** يطلب من خدمة بلوتوث السيارة الاتصال بجهاز (بعنوانه). يرجع false لو ما لقى أمر مناسب. */
+    public boolean connectTo(String address) {
+        connect();
+        if (svc == null) return false;
+        try {
+            for (Method m : svc.getClass().getMethods()) {
+                String n = m.getName().toLowerCase(Locale.ROOT);
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 1 && p[0] == String.class && n.contains("connect") && !n.contains("dis") && !n.contains("is")) {
+                    m.invoke(svc, address);
+                    info = "BT ✓ " + m.getName() + "(" + address + ")";
+                    return true;
+                }
+            }
+        } catch (Throwable e) { info = "BT ✗ connect: " + (e.getCause() != null ? e.getCause() : e).getClass().getSimpleName(); }
+        return false;
     }
 
     public boolean next() { connect(); return call(mNext); }
