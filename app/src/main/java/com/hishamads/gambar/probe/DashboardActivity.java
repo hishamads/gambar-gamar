@@ -1050,7 +1050,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 tv.setTextSize(13);
                 tv.setTextIsSelectable(true);
                 tv.setPadding(dp(20), dp(10), dp(20), dp(10));
-                tv.setText(bt.info + "\n" + btl().info + "\n\n" + (bt.allMethods.isEmpty() ? t("ما وصلت لخدمة البلوتوث", "Bluetooth service not reached") : bt.allMethods));
+                StringBuilder ev = new StringBuilder();
+                synchronized (bt.events) { for (String e : bt.events) ev.append(e).append('\n'); }
+                tv.setText(t("— الأحداث (شغّل/وقّف أغنية من الجوال ثم افتح هذي النافذة) —\n", "— Events —\n") + (ev.length() == 0 ? "—\n" : ev)
+                        + "\n" + t("— الثوابت —\n", "— Constants —\n") + t("يجمعها…", "Loading…"));
+                bg.post(() -> { String k = bt.constants(); ui.post(() -> tv.setText(tv.getText().toString().replace(t("يجمعها…", "Loading…"), k.isEmpty() ? "—" : k))); });
                 sv.addView(tv);
                 new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                         .setTitle(t("خدمة البلوتوث", "Bluetooth service")).setView(sv)

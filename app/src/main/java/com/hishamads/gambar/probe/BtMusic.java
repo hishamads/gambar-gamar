@@ -24,6 +24,71 @@ public class BtMusic {
     /** كل دوال خدمة البلوتوث (للتشخيص). */
     public volatile String allMethods = "";
     private boolean binding;
+    private ClassLoader loader;
+
+    // ---------- استكشاف: الأحداث اللي ترسلها خدمة البلوتوث، وثوابت الأوامر ----------
+    private static final String CB = "com.zhonghong.bluetooth.aidl.IBtDataCallback";
+    public final java.util.LinkedList<String> events = new java.util.LinkedList<>();
+
+    /** نسجّل مستمع لكل الأنواع 0..40، ونحفظ آخر الأحداث (رقم النوع والنصوص) عشان نعرف المفاتيح. */
+    private void listen(ClassLoader cl) {
+        try {
+            android.os.Binder cb = new android.os.Binder() {
+                @Override protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags) {
+                    if (code == INTERFACE_TRANSACTION) { if (reply != null) reply.writeString(CB); return true; }
+                    if (code >= FIRST_CALL_TRANSACTION && code <= LAST_CALL_TRANSACTION) {
+                        StringBuilder e = new StringBuilder("#").append(code).append(' ');
+                        try {
+                            data.enforceInterface(CB);
+                            int pos = data.dataPosition();
+                            try { e.append(data.readInt()); String a = data.readString(), c = data.readString(); e.append(" | ").append(a).append(" | ").append(c); }
+                            catch (Throwable x) { data.setDataPosition(pos); e.append("raw ").append(data.dataAvail()); }
+                        } catch (Throwable ignored) { }
+                        synchronized (events) { events.addFirst(e.toString()); while (events.size() > 40) events.removeLast(); }
+                        if (reply != null) reply.writeNoException();
+                        return true;
+                    }
+                    try { return super.onTransact(code, data, reply, flags); } catch (Throwable x) { return false; }
+                }
+            };
+            Object cbi = cl.loadClass(CB + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, cb);
+            Method reg = svc.getClass().getMethod("registerCallback", int.class, cl.loadClass(CB));
+            for (int t = 0; t <= 40; t++) { try { reg.invoke(svc, t, cbi); } catch (Throwable ignored) { } }
+        } catch (Throwable e) { synchronized (events) { events.add("listen ✗ " + e); } }
+    }
+
+    /** ثوابت أصناف البلوتوث (أسماء الأوامر والمفاتيح) من تطبيق البلوتوث والواجهة. */
+    @SuppressWarnings("deprecation")
+    public String constants() {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        java.util.regex.Pattern want = java.util.regex.Pattern.compile("(?i).*(MUSIC|PLAY|PAUSE|NEXT|PREV|NAME|CONN|DEVICE|A2DP|AVRCP|CMD|KEY|SONG|TITLE|ARTIST|STATE|STATUS|ID3|MEDIA).*");
+        for (String pkg : new String[]{"com.zhonghong.bluetooth", "com.zhonghong.launcher"}) {
+            try {
+                android.content.pm.ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+                ClassLoader cl = ctx.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY).getClassLoader();
+                dalvik.system.DexFile df = new dalvik.system.DexFile(ai.sourceDir);
+                java.util.Enumeration<String> en = df.entries();
+                while (en.hasMoreElements()) {
+                    String c = en.nextElement();
+                    if (!c.startsWith("com.zhonghong") || !c.toLowerCase(Locale.ROOT).contains("bt") && !c.toLowerCase(Locale.ROOT).contains("bluetooth")) continue;
+                    try {
+                        Class<?> k = Class.forName(c, false, cl);
+                        for (java.lang.reflect.Field fl : k.getDeclaredFields()) {
+                            int mod = fl.getModifiers();
+                            if (!java.lang.reflect.Modifier.isStatic(mod) || !java.lang.reflect.Modifier.isFinal(mod)) continue;
+                            if (fl.getType() != int.class && fl.getType() != String.class) continue;
+                            if (!want.matcher(fl.getName()).matches()) continue;
+                            fl.setAccessible(true);
+                            sb.append(c.substring(c.lastIndexOf('.') + 1)).append('.').append(fl.getName()).append('=').append(fl.get(null)).append('\n');
+                            if (++n >= 400) return sb.toString();
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            } catch (Throwable e) { sb.append(pkg).append(" ✗ ").append(e.getClass().getSimpleName()).append('\n'); }
+        }
+        return sb.toString();
+    }
 
     public BtMusic(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
@@ -55,6 +120,8 @@ public class BtMusic {
                     all.append(")→").append(m.getReturnType().getSimpleName()).append('\n');
                 }
                 allMethods = all.toString();
+                loader = cl;
+                listen(cl);
                 for (Method m : itf.getMethods()) {
                     String n = m.getName().toLowerCase(Locale.ROOT);
                     boolean noArg = m.getParameterTypes().length == 0;
