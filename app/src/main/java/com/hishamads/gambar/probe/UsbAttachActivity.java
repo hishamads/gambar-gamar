@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 /**
- * يفتحه أندرويد لما ينوصل الدنقل. لو اخترت قمبر قمر مع «الاستخدام دائماً»،
+ * يفتحه أندرويد لما ينوصل الدنقل. لو اخترت قمر قنبر مع «الاستخدام دائماً»،
  * يصير إذن الدنقل دائماً (ما يتكرر السؤال كل تشغيل) ويفتح CarPlay داخل النافذة تلقائياً.
  */
 public class UsbAttachActivity extends Activity {

@@ -24,7 +24,7 @@ import android.view.WindowManager;
 import android.widget.Toast;
 
 /**
- * زر عائم صغير وخفيف فوق واجهة السيارة الأصلية يفتح قمبر قمر.
+ * زر عائم صغير وخفيف فوق واجهة السيارة الأصلية يفتح قمر قنبر.
  * يُسحب لأي مكان ويلتصق بأقرب حافة. ضغطة مطوّلة تخفيه.
  */
 public class FloatingButtonService extends Service {
@@ -98,10 +98,10 @@ public class FloatingButtonService extends Service {
     private void goForeground() {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        NotificationChannel ch = new NotificationChannel("float", "زر قمبر قمر", NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel ch = new NotificationChannel("float", "زر قمر قنبر", NotificationManager.IMPORTANCE_MIN);
         nm.createNotificationChannel(ch);
         Notification n = new Notification.Builder(this, "float")
-                .setContentTitle("قمبر قمر")
+                .setContentTitle("قمر قنبر")
                 .setContentText("الزر العائم شغّال")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .build();
@@ -123,7 +123,7 @@ public class FloatingButtonService extends Service {
         final Runnable longPress = () -> {
             longDone = true;
             setEnabled(FloatingButtonService.this, false);
-            Toast.makeText(FloatingButtonService.this, "أخفيت الزر. ترجّعه من إعدادات قمبر قمر", Toast.LENGTH_LONG).show();
+            Toast.makeText(FloatingButtonService.this, "أخفيت الزر. ترجّعه من إعدادات قمر قنبر", Toast.LENGTH_LONG).show();
             stopSelf();
         };
 
@@ -173,7 +173,7 @@ public class FloatingButtonService extends Service {
             ring.setStyle(Paint.Style.STROKE);
             ring.setColor(Color.argb(170, 232, 184, 92));
             moon.setColor(Color.argb(230, 232, 184, 92));
-            setContentDescription("افتح قمبر قمر");
+            setContentDescription("افتح قمر قنبر");
         }
 
         @Override protected void onDraw(Canvas cv) {

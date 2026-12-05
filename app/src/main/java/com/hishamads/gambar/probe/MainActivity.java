@@ -84,7 +84,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * قمبر قمر — فحص السيارة (نسخة تجريبية).
+ * قمر قنبر — فحص السيارة (نسخة تجريبية).
  * يقرأ فقط: لا يرسل أي أمر للسيارة، ولا يستدعي أي دالة من خدمات السيارة.
  * يكتشف: الشاشة، خدمات الشركة المصنّعة وأسماء دوالها، البلوتوث، الكاميرات، و Autokit.
  */
@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
         root.setPadding(32, 24, 32, 24);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        TextView title = text("قمبر قمر — فحص السيارة", 30, "#E8B85C");
+        TextView title = text("قمر قنبر — فحص السيارة", 30, "#E8B85C");
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         root.addView(text("يقرأ فقط ولا يغيّر شيئاً في السيارة. صوّر الشاشة أو انسخ التقرير وأرسله.", 18, "#A7A39A"));
@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, 16, 0, 16);
-        row.addView(button("✕ إغلاق قمبر قمر", v -> quitFully()));
+        row.addView(button("✕ إغلاق قمر قنبر", v -> quitFully()));
         row.addView(button("⚙ الإعدادات", v -> settingsPanel.setVisibility(settingsPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
         row.addView(button("📍 علامة", v -> mark()));
         row.addView(button("انسخ التقرير", v -> copyReport()));
@@ -344,7 +344,7 @@ public class MainActivity extends Activity {
         synchronized (topics) { topics.put(topic, new StringBuilder()); lineNo.remove(topic); }
         cur = topic;
         show(topic);
-        log("قمبر قمر — تقرير: " + topic + "   (النسخة " + versionCode() + ")");
+        log("قمر قنبر — تقرير: " + topic + "   (النسخة " + versionCode() + ")");
     }
 
     /** يعرض تقرير زر بدون مسحه. */
@@ -806,7 +806,7 @@ public class MainActivity extends Activity {
                             String text;
                             text = shownText();
                             String esc = text.replace("&", "&amp;").replace("<", "&lt;");
-                            String html = "<!doctype html><html dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>تقرير قمبر قمر</title></head>"
+                            String html = "<!doctype html><html dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>تقرير قمر قنبر</title></head>"
                                     + "<body style='font-family:-apple-system;margin:12px'><button onclick=\"navigator.clipboard.writeText(document.getElementById('r').innerText).then(function(){this.textContent='✓ انتسخ'}.bind(this))\" style='width:100%;height:56px;font-size:18px'>انسخ التقرير كاملاً</button>"
                                     + "<pre id='r' style='white-space:pre-wrap;font-size:12px'>" + esc + "</pre></body></html>";
                             byte[] b = html.getBytes(StandardCharsets.UTF_8);
@@ -862,7 +862,7 @@ public class MainActivity extends Activity {
     private void shareReport() {
         String text;
         text = shownText();
-        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "تقرير فحص قمبر قمر");
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "تقرير فحص قمر قنبر");
         try { startActivity(Intent.createChooser(i, "أرسل التقرير عبر")); } catch (Throwable e) { log("ما فيه تطبيق للمشاركة على الشاشة: " + e.getClass().getSimpleName()); }
     }
 
@@ -911,7 +911,7 @@ public class MainActivity extends Activity {
         updating = true;
         try {
             if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                setUpd("اسمح لقمبر قمر بتثبيت التحديثات من الصفحة اللي ظهرت، ثم ارجع واضغط «تحديث» مرة ثانية");
+                setUpd("اسمح لقمر قنبر بتثبيت التحديثات من الصفحة اللي ظهرت، ثم ارجع واضغط «تحديث» مرة ثانية");
                 Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
@@ -1589,7 +1589,7 @@ public class MainActivity extends Activity {
 
     private void logLaunch(Intent i) {
         if (i == null || i.getAction() == null || Intent.ACTION_MAIN.equals(i.getAction())) return;
-        logTo(T_KEYS, "✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمبر قمر");
+        logTo(T_KEYS, "✓ وصل طلب صوتي من النظام: " + i.getAction() + " — يعني زر الصوت يقدر يفتح قمر قنبر");
     }
 
     // ---------- Floating button ----------
@@ -1607,7 +1607,7 @@ public class MainActivity extends Activity {
         } else {
             FloatingButtonService.setEnabled(this, true);
             if (!FloatingButtonService.canShow(this)) {
-                setUpd("اسمح لقمبر قمر بالظهور فوق التطبيقات الأخرى، ثم ارجع");
+                setUpd("اسمح لقمر قنبر بالظهور فوق التطبيقات الأخرى، ثم ارجع");
                 try {
                     startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (Throwable e) { setUpd("ما لقيت صفحة الإذن في هذه الشاشة: " + e.getClass().getSimpleName()); }

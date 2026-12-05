@@ -51,7 +51,7 @@ public final class Updater {
     private static void run(Context c, Context act, Listener l) {
         try {
             if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
-                l.update("اسمح لقمبر قمر بتثبيت التحديثات من الصفحة اللي ظهرت، ثم ارجع واضغط «تحديث» مرة ثانية", -1, true);
+                l.update("اسمح لقمر قنبر بتثبيت التحديثات من الصفحة اللي ظهرت، ثم ارجع واضغط «تحديث» مرة ثانية", -1, true);
                 act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 running = false;

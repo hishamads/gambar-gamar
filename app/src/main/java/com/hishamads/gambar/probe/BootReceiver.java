@@ -8,14 +8,14 @@ import android.content.Intent;
 import android.os.SystemClock;
 
 /**
- * بعد تشغيل الشاشة: يُظهر الزر العائم، ويفتح قمبر قمر مع CarPlay داخل النافذة (لو الخيار شغّال).
+ * بعد تشغيل الشاشة: يُظهر الزر العائم، ويفتح قمر قنبر مع CarPlay داخل النافذة (لو الخيار شغّال).
  * لو قفلته بعدها يبقى مقفولاً حتى تفتحه أنت.
  */
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         FloatingButtonService.send(c, FloatingButtonService.ACTION_SHOW);
         String a = i.getAction();
-        // بعد التحديث: نرجّع قمبر قمر على طول بدل ما تبقى الشاشة على تطبيق السيارة.
+        // بعد التحديث: نرجّع قمر قنبر على طول بدل ما تبقى الشاشة على تطبيق السيارة.
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             try {
                 c.startActivity(new Intent(c, DashboardActivity.class).putExtra("autoCarplay", true)

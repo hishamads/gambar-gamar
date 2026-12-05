@@ -34,7 +34,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** الواجهة الرئيسية لقمبر قمر: شريط جانبي جهة السائق، ومساحة CarPlay، وثلاث بطاقات. */
+/** الواجهة الرئيسية لقمر قنبر: شريط جانبي جهة السائق، ومساحة CarPlay، وثلاث بطاقات. */
 public class DashboardActivity extends Activity implements CarData.Listener {
 
     static final String AUTOKIT = "cn.manstep.phonemirrorBox";
@@ -65,7 +65,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private boolean dark, night, dayBoost;
 
-    /** نهاراً في الوضع التلقائي نرفع سطوع الشاشة وقمبر قمر قدّامك، وبالليل نرجعه لإعداد السيارة. */
+    /** نهاراً في الوضع التلقائي نرفع سطوع الشاشة وقمر قنبر قدّامك، وبالليل نرجعه لإعداد السيارة. */
     private void applyBrightness() {
         try {
             android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -212,7 +212,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private final TextView[] tireP = new TextView[4], tireT = new TextView[4];
     private final LinearLayout[] tirePod = new LinearLayout[4];
 
-    /** شعار «قمبر قمر» الكبير: هلال متوهج، كتابة بتدرّج ذهبي برتقالي مع توهّج، وخط زخرفي تحته. */
+    /** شعار «قمر قنبر» الكبير: هلال متوهج، كتابة بتدرّج ذهبي برتقالي مع توهّج، وخط زخرفي تحته. */
     private View brand() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -230,7 +230,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                         new int[]{0xFFFFE3A3, 0xFFF7B548, 0xFFF39A2E, 0xFFE0701C}, null, android.graphics.Shader.TileMode.CLAMP));
             }
         };
-        word.setText(t("قمبر قمر", "Gambar Gamar"));
+        word.setText(t("قمر قنبر", "Gamar Ganbar"));
         word.setTextSize(64);
         word.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         word.setTextColor(cAccent);
@@ -550,7 +550,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                         new int[]{0xFFFFE3A3, 0xFFF7B548, 0xFFF39A2E, 0xFFE0701C}, null, android.graphics.Shader.TileMode.CLAMP));
             }
         };
-        topBrand.setText("☾  " + t("قمبر قمر", "Gambar Gamar"));
+        topBrand.setText("☾  " + t("قمر قنبر", "Gamar Ganbar"));
         topBrand.setTextSize(30);
         topBrand.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         topBrand.setShadowLayer(dp(10), 0, 0, 0x88F39A2E);
@@ -710,8 +710,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaCover.setClipToOutline(true);
         FrameLayout coverBox = new FrameLayout(this);
         coverBox.addView(mediaCover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        // بدون صورة ألبوم: نكتب «قمبر قمر» مكانها.
-        coverText = text("☾\n" + t("قمبر قمر", "Gambar Gamar"), 12, cAccent, true);
+        // بدون صورة ألبوم: نكتب «قمر قنبر» مكانها.
+        coverText = text("☾\n" + t("قمر قنبر", "Gamar Ganbar"), 12, cAccent, true);
         coverText.setGravity(Gravity.CENTER);
         coverBox.addView(coverText, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         now.addView(coverBox, new LinearLayout.LayoutParams(dp(76), dp(76)));
@@ -882,7 +882,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // ---------- actions ----------
 
-    /** CarPlay داخل النافذة: قمبر قمر يكلم الدنقل بنفسه بدل Autokit. */
+    /** CarPlay داخل النافذة: قمر قنبر يكلم الدنقل بنفسه بدل Autokit. */
     /** يشغّل CarPlay بالخلفية بدون ما يفتح النافذة (للأغاني والتحكم من بطاقة الوسائط). */
     private void startCarPlayBg() {
         if (dongle != null && dongle.isRunning()) return;
@@ -1437,7 +1437,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaTime.setText(prog ? mmss(pos) + "  /  " + mmss(songDur) : "");
         if (!sel && bt == null) { bt = new BtMusic(this); bt.connect(); }
         if (mediaDiag != null) mediaDiag.setText(!sel ? (btl().info.isEmpty() ? bt.info : btl().info) : dongle != null && dongle.isRunning()
-                ? "CarPlay ✓  info " + dongle.mediaMsgs + "  cover " + dongle.coverMsgs + "  cmd " + dongle.lastCmd
+                ? "CarPlay ✓  info " + dongle.mediaMsgs + "  cover " + dongle.coverMsgs + "  cmd " + dongle.lastCmd + "  🎤 " + dongle.micState + " " + dongle.micPackets
                 : "CarPlay ✗");
     }
 
@@ -1529,7 +1529,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         try { w.destroy(); } catch (Throwable ignored) { }
     }
 
-    /** يغلق اللي مفتوح في النافذة ويرجعها لشعار قمبر قمر. */
+    /** يغلق اللي مفتوح في النافذة ويرجعها لشعار قمر قنبر. */
     private void closePane() {
         if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
@@ -1910,7 +1910,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(sRow(dlg, "🛞", t("ربط ضغط الإطارات", "Link tire pressure"), t("تكتب أرقام العدادات ونلقاها في بيانات السيارة", "Enter cluster values to find them"),
                 linked ? t("مربوط ✓", "Linked ✓") : t("غير مربوط", "Not linked"), this::tireLinkDialog));
         boolean fl = FloatingButtonService.isEnabled(this);
-        v.addView(sRow(dlg, "☾", t("الزر العائم", "Floating button"), t("يرجّعك لقمبر قمر من أي تطبيق", "Back to Gambar Gamar from any app"), onOff(fl), () -> {
+        v.addView(sRow(dlg, "☾", t("الزر العائم", "Floating button"), t("يرجّعك لقمر قنبر من أي تطبيق", "Back to Gamar Ganbar from any app"), onOff(fl), () -> {
             FloatingButtonService.setEnabled(this, !fl);
             if (fl) stopService(new Intent(this, FloatingButtonService.class));
         }));
@@ -1933,7 +1933,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         }
     }
 
-    /** نافذة التحديث داخل قمبر قمر: حالة ونسبة التنزيل، بدون الانتقال لشاشة الفحص. */
+    /** نافذة التحديث داخل قمر قنبر: حالة ونسبة التنزيل، بدون الانتقال لشاشة الفحص. */
     private void updateDialog() {
         final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout v = new LinearLayout(this);
@@ -1941,7 +1941,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.setLayoutDirection(en() ? View.LAYOUT_DIRECTION_LTR : View.LAYOUT_DIRECTION_RTL);
         v.setBackground(outlined(dark ? 0xF20B0F1A : 0xF7FFFFFF, cAccent, 26));
         v.setPadding(dp(32), dp(26), dp(32), dp(22));
-        v.addView(text("⟳  " + t("تحديث قمبر قمر", "Update Gambar Gamar"), 26, cText, true));
+        v.addView(text("⟳  " + t("تحديث قمر قنبر", "Update Gamar Ganbar"), 26, cText, true));
         int vc = 0;
         try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable ignored) { }
         TextView cur = text(t("النسخة الحالية ", "Current version ") + vc, 15, cSub, false);

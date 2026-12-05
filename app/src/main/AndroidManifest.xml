@@ -22,7 +22,7 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
-        android:label="قمبر قمر"
+        android:label="قمر قنبر"
         android:supportsRtl="true"
         android:resizeableActivity="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -45,7 +45,7 @@
         </activity>
         <activity
             android:name=".MainActivity"
-            android:label="قمبر قمر — فحص"
+            android:label="قمر قنبر — فحص"
             android:exported="false"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />

@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * يكلم دنقل Carlinkit مباشرة عن طريق USB ويعرض صورة CarPlay على Surface نحدده.
  * البروتوكول: رأس 16 بايت (0x55AA55AA، الطول، النوع، عكس النوع) ثم البيانات، كلها little-endian.
- * مرجع البروتوكول: مشروع node-CarPlay (رخصة MIT). الكود هنا مكتوب لقمبر قمر.
+ * مرجع البروتوكول: مشروع node-CarPlay (رخصة MIT). الكود هنا مكتوب لقمر قنبر.
  */
 public class CarlinkDongle {
 
@@ -84,7 +84,7 @@ public class CarlinkDongle {
         if (dev == null) { ui.status("ما لقيت دنقل Carlinkit موصولاً"); return; }
         UsbManager um = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
         if (um.hasPermission(dev)) { new Thread(() -> open(um, dev), "carlink-open").start(); return; }
-        ui.status("اسمح لقمبر قمر باستخدام الدنقل في النافذة اللي ظهرت");
+        ui.status("اسمح لقمر قنبر باستخدام الدنقل في النافذة اللي ظهرت");
         ctx.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 try { ctx.unregisterReceiver(this); } catch (Throwable ignored) { }
@@ -380,24 +380,51 @@ public class CarlinkDongle {
         else if (cmd == 5 || cmd == 9) stopMic();
     }
 
+    private volatile int micGen;
+    /** حالة المايك للتشخيص. */
+    public volatile String micState = "—";
+
+    /**
+     * يشغّل المايك. كل تشغيل له رقم: لو انطفى وانشغل بسرعة (بداية مكالمة بعد إعداد الإدخال)
+     * الخيط القديم يطلع لحاله وما يطفي الجديد. ولو المايك مشغول نجرّب مصدر ثاني.
+     */
     private void startMic() {
         if (micOn) return;
         micOn = true;
+        final int gen = ++micGen;
         micThread = new Thread(() -> {
             android.media.AudioRecord rec = null;
             try {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); } catch (Throwable ignored) { }
                 final int dec = micDecode;
                 int rate = DECODE[dec][0];
                 int chOut = DECODE[dec][1];
                 int min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
-                rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
-                        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 6400));
-                rec.startRecording();
+                int[] sources = {android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, android.media.MediaRecorder.AudioSource.MIC,
+                        android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, android.media.MediaRecorder.AudioSource.DEFAULT};
+                for (int attempt = 0; attempt < 6 && rec == null && gen == micGen; attempt++) {
+                    for (int src : sources) {
+                        android.media.AudioRecord r = null;
+                        try {
+                            r = new android.media.AudioRecord(src, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 6400));
+                            if (r.getState() != android.media.AudioRecord.STATE_INITIALIZED) { r.release(); continue; }
+                            r.startRecording();
+                            if (r.getRecordingState() != android.media.AudioRecord.RECORDSTATE_RECORDING) { r.release(); continue; }
+                            rec = r;
+                            micState = "يسجّل (" + src + ") " + rate;
+                            break;
+                        } catch (Throwable e) { try { if (r != null) r.release(); } catch (Throwable ignored) { } }
+                    }
+                    if (rec == null) { micState = "مشغول… يعيد المحاولة"; Thread.sleep(250); }
+                }
+                if (rec == null) { micState = "✗ المايك مشغول من تطبيق ثاني"; ui.status("المايك مشغول من تطبيق ثاني"); return; }
                 float gain = ctx.getSharedPreferences("gambar", Context.MODE_PRIVATE).getFloat("micGain", 2.0f);
                 short[] pcm = new short[rate / 25]; // 40 ms
-                while (micOn && running) {
+                int errors = 0;
+                while (micOn && running && gen == micGen) {
                     int r = rec.read(pcm, 0, pcm.length);
-                    if (r <= 0) continue;
+                    if (r <= 0) { if (++errors > 50) { micState = "✗ قراءة المايك فشلت " + r; break; } continue; }
+                    errors = 0;
                     ByteBuffer b = le(12 + r * 2 * chOut);
                     b.putInt(dec).putFloat(0f).putInt(3);
                     for (int i = 0; i < r; i++) {
@@ -408,16 +435,17 @@ public class CarlinkDongle {
                     if (send(T_AUDIO, b.array())) micPackets++;
                 }
             } catch (Throwable e) {
+                micState = "✗ " + e.getClass().getSimpleName();
                 ui.status("المايك ما اشتغل: " + e.getClass().getSimpleName());
             } finally {
                 try { if (rec != null) { rec.stop(); rec.release(); } } catch (Throwable ignored) { }
-                micOn = false;
+                if (gen == micGen) { micOn = false; if (!micState.startsWith("✗")) micState = "متوقف"; }
             }
         }, "carlink-mic");
         micThread.start();
     }
 
-    private void stopMic() { micOn = false; }
+    private void stopMic() { micOn = false; micGen++; }
 
     /**
      * هل CarPlay يمسك صوت السيارة؟ لما يكون المصدر بلوتوث السيارة (جوال ثاني) نتركه،
