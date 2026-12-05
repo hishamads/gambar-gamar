@@ -178,6 +178,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private TextView topBrand;
 
     private void mediaTick() {
+        if (fullBtn != null && paneClose != null) fullBtn.setVisibility(paneClose.getVisibility() == View.VISIBLE || fullscreen ? View.VISIBLE : View.GONE);
         if (topBrand != null && paneClose != null) topBrand.setVisibility(paneClose.getVisibility() == View.VISIBLE ? View.VISIBLE : View.INVISIBLE);
         showMedia();
         refreshWeather(false);
@@ -398,9 +399,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     /** بعد تغيير مقاس النافذة نعيد تشغيل CarPlay بالمقاس الجديد حتى ما تنمط الصورة. */
     private void afterResize() {
         if (dongle == null || !dongle.isRunning()) return;
-        boolean shown = "carplay".equals(paneMode);
+        String pm = paneMode;
         stopInWindow();
-        ui.postDelayed(() -> { if (shown) showCarPlayPane(); else startCarPlayBg(); }, 900);
+        ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else if ("carplay".equals(pm)) showCarPlayPane(); else startCarPlayBg(); }, 900);
     }
 
     /** يرجّع التوزيع الافتراضي للنافذة والبطاقات. */
@@ -458,10 +459,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private void build() {
         boolean cpWas = dongle != null && dongle.isRunning();
-        boolean cpShown = "carplay".equals(paneMode);
+        String pmWas = paneMode;
         if (cpWas) { dongle.stop(); dongle = null; }
         // بعد إعادة بناء الشاشة (تغيير إعداد أو المظهر) نرجّع CarPlay مثل ما كان: ظاهر أو شغّال بالخلفية.
-        if (cpWas) ui.postDelayed(() -> { if (cpShown) showCarPlayPane(); else startCarPlayBg(); }, 900);
+        if (cpWas) ui.postDelayed(() -> { if ("split".equals(pmWas)) showSplitPane(); else if ("carplay".equals(pmWas)) showCarPlayPane(); else startCarPlayBg(); }, 900);
+        fullscreen = false;
         if (dkView != null) { try { dkView.destroy(); } catch (Throwable ignored) { } dkView = null; }
         if (ytView != null) { try { ytView.destroy(); } catch (Throwable ignored) { } ytView = null; }
         pickTheme();
@@ -480,6 +482,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
         // الشريط الجانبي
         LinearLayout rail = new LinearLayout(this);
+        railView = rail;
         rail.setOrientation(LinearLayout.VERTICAL);
         TextView moon = text("☾", 40, cAccent, true);
         moon.setGravity(Gravity.CENTER);
@@ -498,6 +501,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         View ytBtn = railButton("▶︎", "YouTube", v -> showYouTubePane());
         ytBtn.setOnLongClickListener(v -> { String yt = findPkg("youtube"); if (yt != null) launch(yt); return true; });
         railBtns.addView(ytBtn);
+        railBtns.addView(railButton("⬒", t("CarPlay + يوتيوب", "CarPlay + YouTube"), v -> showSplitPane()));
         railBtns.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
         railBtns.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
         railBtns.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
@@ -517,6 +521,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
         // الشريط العلوي: الوقت والقير والإشارات
         LinearLayout top = new LinearLayout(this);
+        topView = top;
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -586,12 +591,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         main.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout hero = new FrameLayout(this) {
+            private boolean toCp;
             @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
-                return carplayActive();
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+                    toCp = carplayActive() && (!"split".equals(paneMode) || e.getY() < cpView.getBottom())
+                            && !(fullBtn != null && fullBtn.getVisibility() == View.VISIBLE && hit(fullBtn, e))
+                            && !(splitBtns != null && splitBtns.getVisibility() == View.VISIBLE && hit(splitBtns, e));
+                return toCp;
             }
             @Override public boolean onTouchEvent(android.view.MotionEvent e) {
-                if (!carplayActive()) return super.onTouchEvent(e);
-                forwardTouch(e, getWidth(), getHeight());
+                if (!toCp || !carplayActive()) return super.onTouchEvent(e);
+                forwardTouch(e, cpView.getWidth(), cpView.getHeight());
                 return true;
             }
         };
@@ -655,6 +665,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
         // ملك الصحراء داخل نفس النافذة (يُنشأ عند أول فتح)
         heroFrame = hero;
+        fullBtn = text("⤢", 26, cAccent, true);
+        fullBtn.setGravity(Gravity.CENTER);
+        fullBtn.setBackground(outlined(0xCC0B0F1A, cAccent, 14));
+        fullBtn.setOnClickListener(x -> setFullscreen(!fullscreen));
+        FrameLayout.LayoutParams fbl = new FrameLayout.LayoutParams(dp(54), dp(54), Gravity.TOP | Gravity.END);
+        fbl.setMargins(0, dp(10), dp(10), 0);
+        hero.addView(fullBtn, fbl);
+        fullBtn.setVisibility(View.GONE);
         dkView = null;
         ytView = null;
         paneMode = "";
@@ -822,6 +840,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         // مقبض بين النافذة والبطاقات: اسحبه يمين ويسار لتغيير المقاس، وضغطتين ترجع الافتراضي.
         View grip = splitGrip(hero, hp, cards);
+        cardsView = cards;
+        cardsGrip = grip;
         LinearLayout.LayoutParams gripLp = new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT);
         if (driverLeft) { body.addView(hero, hp); body.addView(grip, gripLp); body.addView(cards, cp); }
         else { body.addView(cards, cp); body.addView(grip, gripLp); body.addView(hero, hp); }
@@ -879,12 +899,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 6);
         if (CarlinkDongle.find(this) == null) { carplayStatus.setText(t("الدنقل غير موصول", "Dongle not connected")); return; }
         try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(AUTOKIT); } catch (Throwable ignored) { }
-        boolean show = "carplay".equals(paneMode);
+        boolean show = cpShown();
         if (show) cpView.setVisibility(View.VISIBLE);
         carplayStatus.setText(t("جاري الاتصال بالدنقل…", "Connecting to dongle…"));
         cpView.post(() -> {
             // بالخلفية ما نحتاج سطح عرض: الصوت والأغاني والأزرار فقط.
-            boolean vis = "carplay".equals(paneMode);
+            boolean vis = cpShown();
             android.graphics.SurfaceTexture st = vis ? cpView.getSurfaceTexture() : null;
             if ((vis && st == null) || cpView.getWidth() == 0) { cpView.postDelayed(this::startInWindow, 400); return; }
             // نطلب من CarPlay صورة أكبر من المربع ثم نصغّرها، فتصغر الأيقونات وتصير أوضح.
@@ -905,7 +925,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                         }
                     });
                 }
-                @Override public void videoStarted() { ui.post(() -> { if ("carplay".equals(paneMode)) cpOverlay.setVisibility(View.GONE); }); }
+                @Override public void videoStarted() { ui.post(() -> { if (cpShown()) cpOverlay.setVisibility(View.GONE); }); }
                 @Override public void media(String json) { ui.post(() -> onMediaJson(json)); }
                 @Override public void cover(byte[] jpeg) {
                     android.graphics.Bitmap bm = null;
@@ -930,7 +950,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     /** يرجّع صورة CarPlay للنافذة لما يكون شغّال بالخلفية. */
     private void attachVideo() {
-        if (dongle == null || !dongle.isRunning() || !"carplay".equals(paneMode)) return;
+        if (dongle == null || !dongle.isRunning() || !cpShown()) return;
         android.graphics.SurfaceTexture st = cpView.getSurfaceTexture();
         if (st == null) { cpView.postDelayed(this::attachVideo, 200); return; }
         st.setDefaultBufferSize(dongle.width(), dongle.height());
@@ -1381,7 +1401,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         }
         String ek = sk + ("usb".equals(sk) && usbP != null ? ":" + usbP.shuffle + usbP.repeat : "");
         if (!ek.equals(lastExtra)) { buildExtra(sk); lastExtra = ek; }
-        boolean compact = "carplay".equals(sk) && "carplay".equals(paneMode);
+        boolean compact = "carplay".equals(sk) && cpShown();
         compactCard(compact);
         if (compact) {
             boolean hasSong = !songName.isEmpty();
@@ -1466,8 +1486,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     /** اللمس يروح لـ CarPlay لما يكون هو المعروض في النافذة، حتى لو فيه شيء مخفي فوقه. */
     private boolean carplayActive() {
-        return "carplay".equals(paneMode) && dongle != null && dongle.isRunning();
+        return cpShown() && dongle != null && dongle.isRunning();
     }
+
+    /** CarPlay ظاهر في النافذة: لوحده أو في التقسيم مع يوتيوب. */
+    private boolean cpShown() { return "carplay".equals(paneMode) || "split".equals(paneMode); }
 
     private void forwardTouch(android.view.MotionEvent e, int w, int h) {
         int act = e.getActionMasked();
@@ -1482,6 +1505,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void hideAllPanes() {
+        layoutSplit(false);
         // CarPlay يبقى شغّال بالخلفية (الصوت والأغاني والأزرار): نخفي صورته ونوقف فكّها فقط.
         cpView.setVisibility(View.INVISIBLE);
         if (dongle != null) dongle.setSurface(null);
@@ -1510,7 +1534,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void closePane() {
         if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
-        else if ("yt".equals(paneMode) && ytView != null) { killWeb(ytView); ytView = null; }
+        else if (("yt".equals(paneMode) || "split".equals(paneMode)) && ytView != null) { killWeb(ytView); ytView = null; }
+        if (fullscreen) setFullscreen(false);
         showIdle();
     }
 
@@ -1520,7 +1545,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         paneMode = "carplay";
         paneClose.setVisibility(View.VISIBLE);
         cpView.setVisibility(View.VISIBLE);
-        if (dongle != null && dongle.isRunning()) { cpOverlay.setVisibility(View.VISIBLE); attachVideo(); return; }
+        if (dongle != null && dongle.isRunning()) {
+            cpOverlay.setVisibility(View.VISIBLE);
+            // لو كان في التقسيم بمقاس ثاني، نعيد تشغيله بمقاس النافذة كاملة.
+            heroFrame.post(() -> {
+                float want = cpView.getWidth() / (float) Math.max(1, cpView.getHeight()), have = dongle != null ? dongle.width() / (float) Math.max(1, dongle.height()) : want;
+                if (cpView.getWidth() > 0 && Math.abs(want - have) / want > 0.06f) afterResize(); else attachVideo();
+            });
+            return;
+        }
         cpOverlay.setVisibility(View.VISIBLE);
         startInWindow();
     }
@@ -1530,6 +1563,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         hideAllPanes();
         paneMode = "yt";
         paneClose.setVisibility(View.VISIBLE);
+        ensureYouTube();
+        ytView.setVisibility(View.VISIBLE);
+    }
+
+    private void ensureYouTube() {
         if (ytView == null) {
             android.webkit.WebView w = new android.webkit.WebView(this);
             android.webkit.WebSettings ws = w.getSettings();
@@ -1542,7 +1580,128 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             w.loadUrl("https://m.youtube.com/");
             ytView = w;
         }
+    }
+
+    // ---------- التقسيم: CarPlay فوق ويوتيوب تحت ----------
+    private View splitHandle;
+    private LinearLayout splitBtns;
+
+    /** يوزّع النافذة: CarPlay فوق ويوتيوب تحت، وبينهم مقبض يتسحب فوق وتحت. */
+    private void layoutSplit(boolean on) {
+        if (heroFrame == null) return;
+        int H = heroFrame.getHeight(), gh = dp(22);
+        if (on && H > 0) {
+            float frac = prefs.getFloat("splitFrac", 0.58f);
+            int top = Math.round(H * frac) - gh / 2;
+            cpView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top, Gravity.TOP));
+            cpOverlay.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, top, Gravity.TOP));
+            if (ytView != null) ytView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, H - top - gh, Gravity.BOTTOM));
+            ensureSplitHandle();
+            FrameLayout.LayoutParams g = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gh, Gravity.TOP);
+            g.topMargin = top;
+            splitHandle.setLayoutParams(g);
+            splitHandle.setVisibility(View.VISIBLE);
+            splitHandle.bringToFront();
+            FrameLayout.LayoutParams b = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            b.topMargin = top + gh + dp(8);
+            b.rightMargin = dp(10);
+            splitBtns.setLayoutParams(b);
+            splitBtns.setVisibility(View.VISIBLE);
+            splitBtns.bringToFront();
+        } else {
+            if (cpView.getLayoutParams() != null && cpView.getLayoutParams().height != ViewGroup.LayoutParams.MATCH_PARENT)
+                cpView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            cpOverlay.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (ytView != null) ytView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (splitHandle != null) splitHandle.setVisibility(View.GONE);
+            if (splitBtns != null) splitBtns.setVisibility(View.GONE);
+        }
+        if (fullBtn != null) fullBtn.bringToFront();
+    }
+
+    private void ensureSplitHandle() {
+        if (splitHandle != null && splitHandle.getParent() == heroFrame) return;
+        FrameLayout g = new FrameLayout(this);
+        g.setBackgroundColor(0xCC070A14);
+        View pill = new View(this);
+        pill.setBackground(round(cSub & 0x88FFFFFF, 3));
+        g.addView(pill, new FrameLayout.LayoutParams(dp(90), dp(5), Gravity.CENTER));
+        final float[] st = new float[2];
+        g.setOnTouchListener((v, ev) -> {
+            int H = heroFrame.getHeight();
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN: st[0] = ev.getRawY(); st[1] = prefs.getFloat("splitFrac", 0.58f); pill.setBackground(round(cAccent, 3)); return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    if (H <= 0) return true;
+                    float fr = Math.max(0.3f, Math.min(0.8f, st[1] + (ev.getRawY() - st[0]) / H));
+                    prefs.edit().putFloat("splitFrac", fr).apply();
+                    layoutSplit(true);
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP: case android.view.MotionEvent.ACTION_CANCEL:
+                    pill.setBackground(round(cSub & 0x88FFFFFF, 3));
+                    afterResize();
+                    return true;
+            }
+            return false;
+        });
+        splitHandle = g;
+        heroFrame.addView(g);
+        // أزرار على يوتيوب: تكبير CarPlay أو يوتيوب لوحده.
+        splitBtns = new LinearLayout(this);
+        splitBtns.addView(miniBtn("⤢ CarPlay", v -> showCarPlayPane()));
+        splitBtns.addView(miniBtn("⤢ " + t("يوتيوب", "YouTube"), v -> showYouTubePane()));
+        heroFrame.addView(splitBtns);
+    }
+
+    private TextView miniBtn(String s, View.OnClickListener l) {
+        TextView tv = text(s, 14, cAccent, true);
+        tv.setBackground(outlined(0xCC0B0F1A, cAccent, 12));
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tv.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(6), 0, 0, 0);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private static boolean hit(View v, android.view.MotionEvent e) {
+        return e.getX() >= v.getLeft() && e.getX() <= v.getRight() && e.getY() >= v.getTop() && e.getY() <= v.getBottom();
+    }
+
+    /** CarPlay ويوتيوب مع بعض: CarPlay فوق ويوتيوب تحت. */
+    private void showSplitPane() {
+        hideAllPanes();
+        paneMode = "split";
+        paneClose.setVisibility(View.VISIBLE);
+        ensureYouTube();
         ytView.setVisibility(View.VISIBLE);
+        cpView.setVisibility(View.VISIBLE);
+        cpOverlay.setVisibility(View.VISIBLE);
+        heroFrame.post(() -> {
+            layoutSplit(true);
+            heroFrame.post(() -> {
+                if (dongle != null && dongle.isRunning()) {
+                    // لو CarPlay شغّال بمقاس ثاني نعيد تشغيله بمقاس النص الفوقي حتى ما تنمط الصورة.
+                    float want = cpView.getWidth() / (float) Math.max(1, cpView.getHeight()), have = dongle.width() / (float) Math.max(1, dongle.height());
+                    if (Math.abs(want - have) / want > 0.06f) afterResize(); else attachVideo();
+                } else startInWindow();
+            });
+        });
+    }
+
+    // ---------- ملء الشاشة ----------
+    private boolean fullscreen;
+    private TextView fullBtn;
+    private View railView, topView, cardsView, cardsGrip;
+
+    /** النافذة تاخذ الشاشة كاملة: يختفي الشريط الجانبي والعلوي والبطاقات. */
+    private void setFullscreen(boolean on) {
+        fullscreen = on;
+        int v = on ? View.GONE : View.VISIBLE;
+        for (View x : new View[]{railView, topView, cardsView, cardsGrip}) if (x != null) x.setVisibility(v);
+        if (fullBtn != null) fullBtn.setText(on ? "⤡" : "⤢");
+        if (heroFrame != null) heroFrame.post(() -> { if ("split".equals(paneMode)) layoutSplit(true); afterResize(); });
     }
 
     /**
@@ -1859,8 +2018,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // يفتح CarPlay في النافذة بالمقاس الجديد عشان تشوف الفرق مباشرة.
     private void applyCpSize() {
-        if ("carplay".equals(paneMode)) stopInWindow();
-        ui.postDelayed(this::showCarPlayPane, 900);
+        String pm = paneMode;
+        if (cpShown()) stopInWindow();
+        ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else showCarPlayPane(); }, 900);
     }
 
     // ---------- ربط الإطارات ----------
