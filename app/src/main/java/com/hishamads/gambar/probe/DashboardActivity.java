@@ -352,6 +352,65 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         return c;
     }
 
+    private static final float HERO_DEFAULT = 3.4f;
+    private boolean driverLeft = true;
+
+    private View splitGrip(View hero, LinearLayout.LayoutParams hp, View cards) {
+        FrameLayout g = new FrameLayout(this);
+        View pill = new View(this);
+        pill.setBackground(round(cSub & 0x66FFFFFF, 3));
+        g.addView(pill, new FrameLayout.LayoutParams(dp(5), dp(70), Gravity.CENTER));
+        final float[] start = new float[2];
+        final long[] lastTap = {0};
+        g.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    start[0] = ev.getRawX(); start[1] = hero.getWidth();
+                    pill.setBackground(round(cAccent, 3));
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getRawX() - start[0];
+                    float total = hero.getWidth() + cards.getWidth();
+                    if (total <= 0) return true;
+                    float hw = start[1] + (driverLeft ? dx : -dx);
+                    float fr = Math.max(0.55f, Math.min(0.86f, hw / total));
+                    hp.weight = fr / (1 - fr);
+                    hero.setLayoutParams(hp);
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    pill.setBackground(round(cSub & 0x66FFFFFF, 3));
+                    boolean tap = Math.abs(ev.getRawX() - start[0]) < dp(6);
+                    long now = System.currentTimeMillis();
+                    if (tap && now - lastTap[0] < 400) { resetLayout(); return true; }
+                    if (tap) { lastTap[0] = now; return true; }
+                    prefs.edit().putFloat("heroWeight", hp.weight).apply();
+                    afterResize();
+                    return true;
+                }
+            }
+            return false;
+        });
+        return g;
+    }
+
+    /** بعد تغيير مقاس النافذة نعيد تشغيل CarPlay بالمقاس الجديد حتى ما تنمط الصورة. */
+    private void afterResize() {
+        if (dongle == null || !dongle.isRunning()) return;
+        boolean shown = "carplay".equals(paneMode);
+        stopInWindow();
+        ui.postDelayed(() -> { if (shown) showCarPlayPane(); else startCarPlayBg(); }, 900);
+    }
+
+    /** يرجّع التوزيع الافتراضي للنافذة والبطاقات. */
+    private void resetLayout() {
+        prefs.edit().remove("heroWeight").apply();
+        boolean cp = dongle != null && dongle.isRunning();
+        build();
+        Toast.makeText(this, t("رجع التوزيع الافتراضي", "Default layout restored"), Toast.LENGTH_SHORT).show();
+    }
+
     private LinearLayout railBtns;
     private View heroView;
 
@@ -407,7 +466,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (ytView != null) { try { ytView.destroy(); } catch (Throwable ignored) { } ytView = null; }
         pickTheme();
         getWindow().setStatusBarColor(cBg);
-        boolean driverLeft = !"right".equals(prefs.getString("driver", "left"));
+        driverLeft = !"right".equals(prefs.getString("driver", "left"));
 
         FrameLayout rootFrame = new FrameLayout(this);
         if (dark) rootFrame.setBackground(new Starfield());
@@ -759,10 +818,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         showWeather(weather != null ? weather : Weather.cached(this));
 
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 3.4f));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", HERO_DEFAULT));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        if (driverLeft) { hp.setMargins(0, 0, dp(14), 0); body.addView(hero, hp); body.addView(cards, cp); }
-        else { hp.setMargins(dp(14), 0, 0, 0); body.addView(cards, cp); body.addView(hero, hp); }
+        // مقبض بين النافذة والبطاقات: اسحبه يمين ويسار لتغيير المقاس، وضغطتين ترجع الافتراضي.
+        View grip = splitGrip(hero, hp, cards);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT);
+        if (driverLeft) { body.addView(hero, hp); body.addView(grip, gp); body.addView(cards, cp); }
+        else { body.addView(cards, cp); body.addView(grip, gp); body.addView(hero, hp); }
 
         setContentView(rootFrame);
         tickClockOnly();
@@ -1602,6 +1664,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 () -> { prefs.edit().putString("driver", "left".equals(side) ? "right" : "left").apply(); }));
         v.addView(sRow(dlg, "Aa", t("اللغة", "Language"), null, en() ? "English" : "العربية",
                 () -> { prefs.edit().putString("lang", en() ? "ar" : "en").apply(); }));
+
+        float hw = prefs.getFloat("heroWeight", HERO_DEFAULT);
+        v.addView(sRow(dlg, "⇔", t("مقاس النافذة والبطاقات", "Window / cards size"), t("أو اسحب المقبض اللي بينهم", "Or drag the handle between them"),
+                Math.round(100 * hw / (hw + 1)) + "%  ▾", () -> {
+                    float[] opts = {2.2f, 2.8f, HERO_DEFAULT, 4.2f, 5.5f};
+                    String[] names = new String[opts.length];
+                    for (int i = 0; i < opts.length; i++) names[i] = t("النافذة ", "Window ") + Math.round(100 * opts[i] / (opts[i] + 1)) + "%" + (opts[i] == HERO_DEFAULT ? t("  (الافتراضي)", "  (default)") : "");
+                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                            .setTitle(t("مقاس النافذة", "Window size"))
+                            .setItems(names, (d, i) -> { prefs.edit().putFloat("heroWeight", opts[i]).apply(); build(); })
+                            .show();
+                }));
+        v.addView(sRow(dlg, "↺", t("التوزيع الافتراضي", "Default layout"), t("يرجّع مقاس النافذة والبطاقات", "Resets window and cards size"), "", () -> prefs.edit().remove("heroWeight").apply()));
 
         // ── CarPlay
         section(v, "CarPlay");
