@@ -21,6 +21,8 @@ public class BtMusic {
     private Object svc;
     private Method mNext, mPrev, mToggle, mPlay, mPause;
     public volatile String info = "BT: …";
+    /** كل دوال خدمة البلوتوث (للتشخيص). */
+    public volatile String allMethods = "";
     private boolean binding;
 
     public BtMusic(Context ctx) { this.ctx = ctx.getApplicationContext(); }
@@ -45,6 +47,14 @@ public class BtMusic {
                 Class<?> itf = cl.loadClass(ITF);
                 svc = cl.loadClass(ITF + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
                 List<String> music = new ArrayList<>();
+                StringBuilder all = new StringBuilder();
+                for (Method m : itf.getDeclaredMethods()) {
+                    all.append(m.getName()).append('(');
+                    Class<?>[] ps = m.getParameterTypes();
+                    for (int i = 0; i < ps.length; i++) all.append(i > 0 ? "," : "").append(ps[i].getSimpleName());
+                    all.append(")→").append(m.getReturnType().getSimpleName()).append('\n');
+                }
+                allMethods = all.toString();
                 for (Method m : itf.getMethods()) {
                     String n = m.getName().toLowerCase(Locale.ROOT);
                     boolean noArg = m.getParameterTypes().length == 0;

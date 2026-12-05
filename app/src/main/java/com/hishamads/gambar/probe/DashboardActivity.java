@@ -1042,6 +1042,20 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn("📂 " + t("القائمة", "List"), v -> usbList()));
             mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
         } else if ("bt".equals(s)) {
+            mediaExtra.addView(extraBtn("ⓘ " + t("تفاصيل البلوتوث", "Bluetooth details"), v -> {
+                if (bt == null) { bt = new BtMusic(this); bt.connect(); }
+                android.widget.ScrollView sv = new android.widget.ScrollView(this);
+                TextView tv = new TextView(this);
+                tv.setTextColor(0xFF111111);
+                tv.setTextSize(13);
+                tv.setTextIsSelectable(true);
+                tv.setPadding(dp(20), dp(10), dp(20), dp(10));
+                tv.setText(bt.info + "\n" + btl().info + "\n\n" + (bt.allMethods.isEmpty() ? t("ما وصلت لخدمة البلوتوث", "Bluetooth service not reached") : bt.allMethods));
+                sv.addView(tv);
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                        .setTitle(t("خدمة البلوتوث", "Bluetooth service")).setView(sv)
+                        .setPositiveButton(t("تم", "OK"), null).show();
+            }));
         } else if ("radio".equals(s)) {
             mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
             mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
