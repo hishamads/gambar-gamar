@@ -175,7 +175,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         @Override public void onReceive(Context c, Intent i) { showVolume(); }
     };
 
+    private TextView topBrand;
+
     private void mediaTick() {
+        if (topBrand != null && paneClose != null) topBrand.setVisibility(paneClose.getVisibility() == View.VISIBLE ? View.VISIBLE : View.INVISIBLE);
         showMedia();
         refreshWeather(false);
         ui.postDelayed(this::mediaTick, 1000);
@@ -454,6 +457,22 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         top.addView(paneClose, pcp);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        // شعار صغير في الأعلى يظهر لما يكون فيه تطبيق مفتوح في النافذة (الشعار الكبير يختفي تحته).
+        topBrand = new TextView(this) {
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                getPaint().setShader(new android.graphics.LinearGradient(0, 0, w, h,
+                        new int[]{0xFFFFE3A3, 0xFFF7B548, 0xFFF39A2E, 0xFFE0701C}, null, android.graphics.Shader.TileMode.CLAMP));
+            }
+        };
+        topBrand.setText("☾  " + t("قمبر قمر", "Gambar Gamar"));
+        topBrand.setTextSize(30);
+        topBrand.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        topBrand.setShadowLayer(dp(10), 0, 0, 0x88F39A2E);
+        topBrand.setVisibility(View.INVISIBLE);
+        top.addView(topBrand);
+        View spacer2 = new View(this);
+        top.addView(spacer2, new LinearLayout.LayoutParams(0, 1, 1f));
         sigLeft = text("◀", 34, cSub & 0x55FFFFFF, true);
         sigRight = text("▶", 34, cSub & 0x55FFFFFF, true);
         gearBadge = text("–", 30, cBg, true);
