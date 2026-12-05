@@ -50,7 +50,7 @@ public class CarlinkDongle {
     private UsbEndpoint in, out;
     private volatile boolean running;
     private Surface surface;
-    private MediaCodec codec;
+    private volatile MediaCodec codec;
     private int codecW, codecH;
     private long pts;
     private final int width, height;
@@ -113,6 +113,8 @@ public class CarlinkDongle {
             Thread hb = new Thread(this::heartbeat, "carlink-hb");
             hb.setDaemon(true);
             hb.start();
+            // خيط القراءة يحمل الصوت أيضاً، فنعطيه أولوية عالية حتى ما يتقطع.
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO); } catch (Throwable ignored) { }
             readLoop();
         } catch (Throwable e) {
             ui.status("خطأ في الدنقل: " + e.getClass().getSimpleName());
@@ -143,7 +145,6 @@ public class CarlinkDongle {
         int n = 0;
         while (running) {
             send(T_HEARTBEAT, null);
-            if (++n % 3 == 0) command(12); // اطلب إطار صورة كامل كل ~6 ثواني
             sleep(2000);
         }
     }
@@ -181,7 +182,7 @@ public class CarlinkDongle {
                 break;
             }
             case T_UNPLUGGED: ui.status("الجوال انفصل"); break;
-            case T_VIDEO: if (d != null && d.length > 20) video(d); break;
+            case T_VIDEO: if (d != null && d.length > 20) queueVideo(d); break;
             case T_AUDIO: if (d != null && d.length > 12) audio(d); break;
             case T_COMMAND: {
                 // أوامر من الدنقل: 1 = ابدأ التسجيل (Gemini والمساعدات داخل التطبيقات)، 2 = أوقف التسجيل.
@@ -234,6 +235,41 @@ public class CarlinkDongle {
     public int width() { return width; }
     public int height() { return height; }
 
+    // ---------- الصورة: فك الترميز في خيط مستقل ----------
+    // قبل: الفك كان في نفس خيط القراءة من USB، فأي تأخير في الفك يأخّر الصوت واللمس ويتراكم (لاق وتعليق).
+    private final java.util.concurrent.LinkedBlockingQueue<byte[]> vq = new java.util.concurrent.LinkedBlockingQueue<>();
+    private Thread decThread;
+    public volatile int vDropped;
+
+    private void queueVideo(byte[] d) {
+        // لو تراكمت الصور (الفك أبطأ من الوصول) نرمي القديم ونطلب صورة كاملة جديدة بدل ما نتأخر.
+        if (vq.size() > 12) { vq.clear(); vDropped++; touchExec.execute(() -> command(12)); }
+        vq.offer(d);
+        if (decThread == null || !decThread.isAlive()) {
+            decThread = new Thread(() -> {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+                while (running) {
+                    try {
+                        byte[] f = vq.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        if (f != null) video(f);
+                        drain();
+                    } catch (InterruptedException e) { break; }
+                }
+            }, "carlink-video");
+            decThread.start();
+        }
+    }
+
+    private void drain() {
+        MediaCodec c = codec;
+        if (c == null) return;
+        try {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int o;
+            while ((o = c.dequeueOutputBuffer(info, 0)) >= 0) c.releaseOutputBuffer(o, true);
+        } catch (Throwable ignored) { }
+    }
+
     private void video(byte[] d) {
         if (surfaceChanged) { surfaceChanged = false; releaseCodec(); surface = pendingSurface; }
         if (surface == null) return;
@@ -243,6 +279,7 @@ public class CarlinkDongle {
             if (codec == null || w != codecW || h != codecH) {
                 releaseCodec();
                 MediaFormat f = MediaFormat.createVideoFormat("video/avc", w > 0 ? w : width, h > 0 ? h : height);
+                try { f.setInteger(MediaFormat.KEY_PRIORITY, 0); } catch (Throwable ignored) { } // أولوية الوقت الحقيقي
                 codec = MediaCodec.createDecoderByType("video/avc");
                 codec.configure(f, surface, null, 0);
                 codec.start();
@@ -250,7 +287,8 @@ public class CarlinkDongle {
                 ui.videoStarted();
                 ui.status("");
             }
-            int idx = codec.dequeueInputBuffer(20000);
+            int idx = codec.dequeueInputBuffer(10000);
+            if (idx < 0) { drain(); idx = codec.dequeueInputBuffer(20000); }
             if (idx >= 0) {
                 ByteBuffer ib = codec.getInputBuffer(idx);
                 ib.clear();
@@ -259,9 +297,7 @@ public class CarlinkDongle {
                 pts += 33333;
                 codec.queueInputBuffer(idx, 0, n, pts, 0);
             }
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            int o;
-            while ((o = codec.dequeueOutputBuffer(info, 0)) >= 0) codec.releaseOutputBuffer(o, true);
+            drain();
         } catch (Throwable e) {
             releaseCodec();
         }
@@ -407,8 +443,9 @@ public class CarlinkDongle {
     }
 
     private void releaseCodec() {
-        try { if (codec != null) { codec.stop(); codec.release(); } } catch (Throwable ignored) { }
+        MediaCodec c = codec;
         codec = null;
+        try { if (c != null) { c.stop(); c.release(); } } catch (Throwable ignored) { }
     }
 
     // ---------- low level ----------
@@ -483,7 +520,7 @@ public class CarlinkDongle {
         while (off < len && running) {
             UsbDeviceConnection c = conn;
             if (c == null) return false;
-            int n = c.bulkTransfer(in, buf, off, Math.min(16384, len - off), 3000);
+            int n = c.bulkTransfer(in, buf, off, Math.min(65536, len - off), 3000);
             if (n < 0) { if (off == 0 || ++fails > 5) return false; continue; }
             off += n;
         }
