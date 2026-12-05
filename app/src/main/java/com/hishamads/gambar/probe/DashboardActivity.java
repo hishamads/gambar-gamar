@@ -26,6 +26,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
+import android.widget.Toast;
+import android.os.Build;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -61,7 +63,16 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // ---------- theme & language ----------
 
-    private boolean dark;
+    private boolean dark, night, dayBoost;
+
+    /** نهاراً في الوضع التلقائي نرفع سطوع الشاشة وقمبر قمر قدّامك، وبالليل نرجعه لإعداد السيارة. */
+    private void applyBrightness() {
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = dayBoost ? 1f : android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) { }
+    }
     private int cBg, cCard, cCard2, cText, cSub, cAccent, cRed, cGreen, cBlue;
 
     private boolean en() { return "en".equals(prefs.getString("lang", "ar")); }
@@ -70,9 +81,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void pickTheme() {
         String mode = prefs.getString("theme", "auto");
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        dark = "dark".equals(mode) || ("auto".equals(mode) && (h >= 18 || h < 6));
+        night = h >= 18 || h < 6;
+        // الواجهة ليلية دائماً (إلا لو اختار «نهاري»). في «تلقائي» تصير أوضح نهاراً: نصوص وبطاقات أفتح وسطوع الشاشة أعلى.
+        dark = !"light".equals(mode);
+        dayBoost = "auto".equals(mode) && !night;
         // ألوان واجهة السيارة: سماء كحلية، برتقالي متوهج، وأزرق سماوي.
-        if (dark) {
+        if (dark && dayBoost) {
+            cBg = 0xFF0B1020; cCard = 0xCC161C2C; cCard2 = 0xE0222A3D; cText = 0xFFFFFFFF; cSub = 0xFFD2D8E4; cAccent = 0xFFFFA83A;
+        } else if (dark) {
             cBg = 0xFF070A14; cCard = 0xB30E121C; cCard2 = 0xCC181D2A; cText = 0xFFFFFFFF; cSub = 0xFFA9B0BE; cAccent = 0xFFF39A2E;
         } else {
             cBg = 0xFFEDEFF4; cCard = 0xF2FFFFFF; cCard2 = 0xFFF1F3F8; cText = 0xFF141821; cSub = 0xFF5D6573; cAccent = 0xFFE0861C;
@@ -99,8 +115,27 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         try {
             registerReceiver(volRx, new android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION"));
         } catch (Throwable ignored) { }
+        // توصيل فلاش: نبحث عن أغانيه تلقائياً.
+        try {
+            android.content.IntentFilter mf = new android.content.IntentFilter(Intent.ACTION_MEDIA_MOUNTED);
+            mf.addAction(Intent.ACTION_MEDIA_EJECT);
+            mf.addDataScheme("file");
+            registerReceiver(usbRx, mf);
+        } catch (Throwable ignored) { }
         handleAuto(getIntent());
     }
+
+    @Override public void onRequestPermissionsResult(int rc, String[] p, int[] g) {
+        super.onRequestPermissionsResult(rc, p, g);
+        if (rc == 7 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) usb().scan();
+    }
+
+    private final android.content.BroadcastReceiver usbRx = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_MEDIA_EJECT.equals(i.getAction()) && usbP != null) usbP.stop();
+            ui.postDelayed(() -> { if ("usb".equals(src()) || usbP != null) usb().scan(); }, 1500);
+        }
+    };
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
@@ -120,9 +155,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         super.onResume();
         resumed = true;
         FloatingButtonService.send(this, FloatingButtonService.ACTION_HIDE);
-        boolean wasDark = dark;
+        boolean wasDark = dark, wasBoost = dayBoost, wasNight = night;
         pickTheme();
-        if (wasDark != dark) build();
+        if (wasDark != dark || wasBoost != dayBoost) build();
+        applyBrightness();
+        // CarPlay يتبع الوقت: ليلي بالليل ونهاري بالنهار، بدون إعادة اتصال.
+        if (wasNight != night && dongle != null) dongle.setNight(cpNight());
     }
 
     @Override protected void onPause() {
@@ -147,9 +185,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             clock.setText(new SimpleDateFormat("h:mm", Locale.ENGLISH).format(new Date()));
             date.setText(new SimpleDateFormat("EEEE d MMMM", loc).format(new Date()));
         }
-        boolean wasDark = dark;
+        boolean wasDark = dark, wasBoost = dayBoost, wasNight = night;
         pickTheme();
-        if (wasDark != dark) build();
+        if (wasDark != dark || wasBoost != dayBoost) build();
+        if (wasBoost != dayBoost) applyBrightness();
+        if (wasNight != night && dongle != null) dongle.setNight(cpNight());
         ui.postDelayed(this::tick, 20000);
     }
 
@@ -531,10 +571,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout c2 = card(null);
         LinearLayout srcRow = new LinearLayout(this);
         srcRow.setPadding(0, 0, 0, dp(12));
-        srcCp = srcChip("CarPlay", "carplay");
-        srcBt = srcChip(t("بلوتوث السيارة", "Car Bluetooth"), "bt");
-        srcRow.addView(srcCp);
-        srcRow.addView(srcBt);
+        String[][] srcs = {{"CarPlay", "carplay"}, {t("بلوتوث", "Bluetooth"), "bt"}, {t("راديو", "Radio"), "radio"}, {"USB", "usb"}};
+        for (int i = 0; i < 4; i++) { srcChips[i] = srcChip(srcs[i][0], srcs[i][1]); srcRow.addView(srcChips[i]); }
         c2.addView(srcRow);
         mediaSrc = text("", 13, cSub, false);
         LinearLayout now = new LinearLayout(this);
@@ -580,6 +618,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         keys.addView(pill("⏯", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)));
         keys.addView(pill("⏭", v -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)));
         c2.addView(keys);
+        // أزرار إضافية حسب المصدر: للفلاش (عشوائي، تكرار، قائمة) وللراديو (الموجة، بحث، فتح الراديو).
+        mediaExtra = new LinearLayout(this);
+        mediaExtra.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        mediaExtra.setPadding(0, dp(8), 0, 0);
+        c2.addView(mediaExtra);
+        lastExtra = "";
+        // الضغط على شريط التقدّم ينقل الأغنية (في الفلاش).
+        mediaProg.setOnTouchListener((pv, ev) -> {
+            if ("usb".equals(src()) && ev.getAction() == android.view.MotionEvent.ACTION_UP && pv.getWidth() > 0) usb().seekFrac(ev.getX() / pv.getWidth());
+            return "usb".equals(src());
+        });
+        LinearLayout.LayoutParams ppb = (LinearLayout.LayoutParams) mediaProg.getLayoutParams();
+        ppb.height = dp(14);
 
         // التحكم بالصوت
         LinearLayout vol = new LinearLayout(this);
@@ -715,7 +766,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     if (b != null) ui.post(() -> { songCover = b; showMedia(); });
                 }
             });
-            dongle.night = dark;
+            dongle.night = cpNight();
             dongle.start(st != null ? surfaceFor(st) : null);
         });
     }
@@ -746,6 +797,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     @Override protected void onDestroy() {
         try { unregisterReceiver(volRx); } catch (Throwable ignored) { }
+        try { unregisterReceiver(usbRx); } catch (Throwable ignored) { }
+        if (usbP != null) usbP.stop();
         if (dongle != null) dongle.stop();
         super.onDestroy();
     }
@@ -795,25 +848,160 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     .setPositiveButton(t("تم", "OK"), null).show();
     }
 
-    private TextView srcCp, srcBt, mediaDiag;
+    private final TextView[] srcChips = new TextView[4];
+    private TextView mediaDiag;
+    private LinearLayout mediaExtra;
+    private String lastExtra = "";
+    private UsbPlayer usbP;
+    private CarRadio radio;
+    private boolean radioPaused;
+
+    private String src() { return prefs.getString("mediaSrc", "carplay"); }
+
+    private UsbPlayer usb() {
+        if (usbP == null) {
+            usbP = new UsbPlayer(this);
+            usbP.setListener(this::showMedia);
+        }
+        return usbP;
+    }
+
+    private CarRadio radio() {
+        if (radio == null) radio = new CarRadio(this);
+        return radio;
+    }
+
+    /** تبديل المصدر: نوقف اللي كان شغّال عشان ما يتداخل الصوت. */
+    private void selectSource(String key) {
+        String old = src();
+        prefs.edit().putString("mediaSrc", key).apply();
+        if ("usb".equals(old) && !"usb".equals(key) && usbP != null) usbP.pause();
+        if ("radio".equals(old) && !"radio".equals(key) && radio != null) radio.toggle(true);
+        if ("carplay".equals(old) && !"carplay".equals(key) && dongle != null && dongle.isRunning()) dongle.mediaCommand(202);
+        switch (key) {
+            case "carplay": startCarPlayBg(); break;
+            case "radio": radio().connect(); radio.toggle(false); radioPaused = false; break;
+            case "usb":
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE}, 7);
+                if (usb().tracks.isEmpty()) usb().scan();
+                break;
+        }
+        showMedia();
+    }
+
+    private TextView extraBtn(String label, View.OnClickListener l) {
+        TextView tv = text(label, 15, cAccent, true);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(6), dp(10), dp(6), dp(10));
+        tv.setBackground(outlined(0, cAccent & 0x88FFFFFF, 14));
+        tv.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void buildExtra(String s) {
+        mediaExtra.removeAllViews();
+        if ("usb".equals(s)) {
+            UsbPlayer u = usb();
+            mediaExtra.addView(extraBtn(u.shuffle ? "🔀 " + t("عشوائي", "Shuffle") : "➡ " + t("بالترتيب", "In order"), v -> u.setShuffle(!u.shuffle)));
+            mediaExtra.addView(extraBtn(u.repeat == 0 ? "🔁 " + t("الكل", "All") : u.repeat == 1 ? "🔂 " + t("الأغنية", "One") : "⏹ " + t("بدون", "Off"), v -> u.cycleRepeat()));
+            mediaExtra.addView(extraBtn("📂 " + t("القائمة", "List"), v -> usbList()));
+            mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
+        } else if ("radio".equals(s)) {
+            mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
+            mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
+            mediaExtra.addView(extraBtn("📻 " + t("الراديو", "Radio app"), v -> openRadioApp()));
+            mediaExtra.addView(extraBtn("ⓘ", v -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                    .setTitle(t("خدمة الراديو", "Radio service")).setMessage(radio().methodList() + "\n\n" + radio().where)
+                    .setPositiveButton(t("تم", "OK"), null).show()));
+        }
+    }
+
+    /** يفتح تطبيق الراديو الأصلي في السيارة. */
+    private void openRadioApp() {
+        try {
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo r : getPackageManager().queryIntentActivities(q, 0)) {
+                String p = r.activityInfo.packageName.toLowerCase(Locale.ROOT), n = r.activityInfo.name.toLowerCase(Locale.ROOT);
+                if (p.contains("radio") || n.contains("radio")) {
+                    startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setClassName(r.activityInfo.packageName, r.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return;
+                }
+            }
+            Toast.makeText(this, t("ما لقيت تطبيق الراديو", "Radio app not found"), Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) { }
+    }
+
+    /** قائمة أغاني الفلاش مع بحث، والضغط على أغنية يشغّلها. */
+    private void usbList() {
+        UsbPlayer u = usb();
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        android.widget.EditText q = new android.widget.EditText(this);
+        q.setHint(t("ابحث عن أغنية…", "Search…"));
+        q.setTextColor(0xFF111111);
+        q.setHintTextColor(0xFF888888);
+        v.addView(q);
+        android.widget.ListView lv = new android.widget.ListView(this);
+        List<Integer> shown = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
+            @Override public View getView(int pos, View cv, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(pos, cv, parent);
+                tv.setTextColor(shown.get(pos) == u.idx ? 0xFFE0861C : 0xFF111111);
+                tv.setTextSize(17);
+                return tv;
+            }
+        };
+        Runnable filter = () -> {
+            shown.clear(); names.clear();
+            String k = q.getText().toString().trim().toLowerCase(Locale.ROOT);
+            for (int i = 0; i < u.tracks.size(); i++) {
+                java.io.File fl = u.tracks.get(i);
+                String nm = fl.getName().replaceAll("\\.[^.]+$", "");
+                String folder = fl.getParentFile() != null ? fl.getParentFile().getName() : "";
+                if (!k.isEmpty() && !(nm + " " + folder).toLowerCase(Locale.ROOT).contains(k)) continue;
+                shown.add(i);
+                names.add((i == u.idx ? "▶ " : "") + nm + "   ·  " + folder);
+            }
+            ad.notifyDataSetChanged();
+        };
+        filter.run();
+        lv.setAdapter(ad);
+        v.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(560)));
+        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("أغاني الفلاش", "USB songs") + " (" + u.tracks.size() + ")").setView(v)
+                .setNegativeButton(t("إغلاق", "Close"), null).create();
+        lv.setOnItemClickListener((p, iv, pos, id) -> { u.play(shown.get(pos)); d.dismiss(); });
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int e) { }
+            @Override public void onTextChanged(CharSequence a, int b, int c, int e) { filter.run(); }
+            @Override public void afterTextChanged(android.text.Editable e) { }
+        });
+        d.show();
+        int sel = shown.indexOf(u.idx);
+        if (sel > 2) lv.setSelection(sel - 2);
+    }
     private boolean btPaused;
     private BtMusic bt;
     private TextView coverText;
 
-    private boolean srcIsCp() { return !"bt".equals(prefs.getString("mediaSrc", "carplay")); }
+    private boolean srcIsCp() { return "carplay".equals(src()); }
 
     private TextView srcChip(String label, String key) {
         TextView tv = text(label, 15, cText, true);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(14), dp(8), dp(14), dp(8));
-        tv.setOnClickListener(v -> {
-            prefs.edit().putString("mediaSrc", key).apply();
-            // اختيار CarPlay يشغّله بالخلفية لو كان طافي.
-            if ("carplay".equals(key)) startCarPlayBg();
-            showMedia();
-        });
+        tv.setTextSize(14);
+        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+        tv.setSingleLine(true);
+        tv.setOnClickListener(v -> selectSource(key));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(3), 0, dp(3), 0);
+        lp.setMargins(dp(2), 0, dp(2), 0);
         tv.setLayoutParams(lp);
         return tv;
     }
@@ -830,6 +1018,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     /** مع CarPlay الأزرار تروح للجوال عبر الدنقل، وبدونه لمشغّل السيارة (البلوتوث). */
     private void mediaKey(int code) {
+        String sk = src();
+        if ("usb".equals(sk)) {
+            UsbPlayer u = usb();
+            if (code == KeyEvent.KEYCODE_MEDIA_NEXT) u.next(); else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) u.prev(); else u.toggle();
+            return;
+        }
+        if ("radio".equals(sk)) {
+            CarRadio r = radio();
+            if (code == KeyEvent.KEYCODE_MEDIA_NEXT) r.next(); else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) r.prev();
+            else { radioPaused = !radioPaused; r.toggle(radioPaused); }
+            ui.postDelayed(this::showMedia, 600);
+            return;
+        }
         if (srcIsCp()) {
             if (dongle != null && dongle.isRunning())
                 dongle.mediaCommand(code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? 205 : code == KeyEvent.KEYCODE_MEDIA_NEXT ? 204 : 203);
@@ -887,11 +1088,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private void showMedia() {
         if (mediaTitle == null) return;
+        String sk = src();
+        String[] keys = {"carplay", "bt", "radio", "usb"};
+        for (int i = 0; i < 4; i++) {
+            boolean on = keys[i].equals(sk);
+            srcChips[i].setBackground(on ? round(cAccent, 14) : outlined(0, cSub & 0x66FFFFFF, 14));
+            srcChips[i].setTextColor(on ? 0xFF141821 : cSub);
+        }
+        String ek = sk + ("usb".equals(sk) && usbP != null ? ":" + usbP.shuffle + usbP.repeat : "");
+        if (!ek.equals(lastExtra)) { buildExtra(sk); lastExtra = ek; }
+        if ("usb".equals(sk) || "radio".equals(sk)) { showOtherSource(sk); return; }
         boolean sel = srcIsCp();
-        srcCp.setBackground(sel ? round(cAccent, 14) : outlined(0, cSub & 0x66FFFFFF, 14));
-        srcCp.setTextColor(sel ? 0xFF141821 : cSub);
-        srcBt.setBackground(!sel ? round(cAccent, 14) : outlined(0, cSub & 0x66FFFFFF, 14));
-        srcBt.setTextColor(!sel ? 0xFF141821 : cSub);
         boolean cp = sel && dongle != null && dongle.isRunning();
         boolean has = cp && !songName.isEmpty();
         mediaTitle.setText(has ? songName : !sel ? t("أغاني الجوال عبر بلوتوث السيارة", "Phone music via car Bluetooth")
@@ -910,6 +1117,32 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (mediaDiag != null) mediaDiag.setText(!sel ? bt.info : dongle != null && dongle.isRunning()
                 ? "CarPlay ✓  info " + dongle.mediaMsgs + "  cover " + dongle.coverMsgs + "  cmd " + dongle.lastCmd
                 : "CarPlay ✗");
+    }
+
+    private void showOtherSource(String sk) {
+        mediaCover.setImageDrawable(null);
+        coverText.setVisibility(View.VISIBLE);
+        if ("usb".equals(sk)) {
+            UsbPlayer u = usb();
+            boolean has = u.idx >= 0;
+            mediaTitle.setText(has ? u.title : u.scanning ? t("يبحث عن الأغاني…", "Scanning…") : u.tracks.isEmpty() ? t("وصّل فلاش فيه أغاني", "Plug in a USB drive") : t("اضغط ⏯ للتشغيل", "Press ⏯ to play"));
+            mediaArtist.setText(has ? u.artist + (u.status.isEmpty() ? "" : "  ·  " + u.status) : u.status);
+            if (has && u.cover != null) { mediaCover.setImageBitmap(u.cover); coverText.setVisibility(View.GONE); }
+            int d = u.dur(), p = u.pos();
+            mediaProg.setVisibility(has && d > 0 ? View.VISIBLE : View.INVISIBLE);
+            mediaProg.setProgress(d > 0 ? (int) ((long) p * 1000 / d) : 0);
+            mediaTime.setText(has && d > 0 ? mmss(p) + "  /  " + mmss(d) + "     " + (u.idx + 1) + " / " + u.tracks.size() + (u.isPlaying() ? "" : "   ⏸") : "");
+            if (mediaDiag != null) mediaDiag.setText("USB: " + u.tracks.size() + " " + t("أغنية", "songs"));
+        } else {
+            CarRadio r = radio();
+            r.connect();
+            String fq = r.ready() ? r.freqText() : "";
+            mediaTitle.setText(!fq.isEmpty() ? fq : r.ready() ? t("راديو السيارة", "Car radio") : t("يتصل بالراديو…", "Connecting to radio…"));
+            mediaArtist.setText(radioPaused ? "⏸" : "");
+            mediaProg.setVisibility(View.INVISIBLE);
+            mediaTime.setText("");
+            if (mediaDiag != null) { String inf = r.info; mediaDiag.setText(inf.length() > 90 ? inf.substring(0, 90) + "…" : inf); }
+        }
     }
 
     private void onMediaJson(String js) {
@@ -1119,9 +1352,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         // ── العرض
         section(v, t("العرض", "Display"));
         String th = prefs.getString("theme", "auto");
-        v.addView(sRow(dlg, "◐", t("المظهر", "Theme"), t("تلقائي يتبع الوقت، ومعه CarPlay ليلي ونهاري", "Auto follows time of day, CarPlay too"),
-                "auto".equals(th) ? t("تلقائي", "Auto") : "dark".equals(th) ? t("ليلي", "Night") : t("نهاري", "Day"),
-                () -> { prefs.edit().putString("theme", "auto".equals(th) ? "light" : "light".equals(th) ? "dark" : "auto").apply(); }));
+        v.addView(sRow(dlg, "◐", t("المظهر", "Theme"), t("تلقائي: خلفية سوداء دائماً وأوضح وأسطع نهاراً، وCarPlay يتبع الوقت", "Auto: always dark, brighter by day; CarPlay follows time"),
+                "auto".equals(th) ? t("تلقائي", "Auto") : "dark".equals(th) ? t("ليلي ثابت", "Night") : t("نهاري", "Day"),
+                () -> { prefs.edit().putString("theme", "auto".equals(th) ? "dark" : "dark".equals(th) ? "light" : "auto").apply(); }));
         String side = prefs.getString("driver", "left");
         v.addView(sRow(dlg, "⇄", t("جهة السائق", "Driver side"), t("مكان الشريط الجانبي والنافذة", "Side bar and window placement"),
                 "left".equals(side) ? t("يسار", "Left") : t("يمين", "Right"),
@@ -1217,6 +1450,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             if (p >= 0) { pb.setProgress(p); pct.setText(p + "%"); }
             if (done && p < 0) pb.setVisibility(View.INVISIBLE);
         }));
+    }
+
+    /** CarPlay: «ليلي» ثابت = ليلي دائماً، «نهاري» = نهاري دائماً، «تلقائي» = حسب الوقت. */
+    private boolean cpNight() {
+        String m = prefs.getString("theme", "auto");
+        return "dark".equals(m) || ("auto".equals(m) && night);
     }
 
     private String onOff(boolean b) { return b ? t("شغّال", "On") : t("طافي", "Off"); }
