@@ -352,6 +352,20 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         return c;
     }
 
+    private LinearLayout railBtns;
+    private View heroView;
+
+    /** يخلي أول زر يبدأ مع أعلى النافذة الكبيرة وآخر زر ينتهي مع أسفلها. */
+    private void alignRail() {
+        if (railBtns == null || heroView == null || heroView.getHeight() == 0) return;
+        int[] a = new int[2], b = new int[2];
+        railBtns.getLocationOnScreen(a);
+        heroView.getLocationOnScreen(b);
+        int top = Math.max(0, b[1] - a[1]);
+        int bottom = Math.max(0, (a[1] + railBtns.getHeight()) - (b[1] + heroView.getHeight()));
+        if (railBtns.getPaddingTop() != top || railBtns.getPaddingBottom() != bottom) railBtns.setPadding(0, top, 0, bottom);
+    }
+
     private View railButton(String icon, String label, View.OnClickListener l) {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
@@ -412,18 +426,26 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         moon.setGravity(Gravity.CENTER);
         moon.setPadding(0, 0, 0, dp(8));
         rail.addView(moon);
+        // الأزرار في حاوية تتحاذى حدودها مع النافذة الكبيرة من فوق ومن تحت.
+        railBtns = new LinearLayout(this);
+        railBtns.setOrientation(LinearLayout.VERTICAL);
+        rail.addView(railBtns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         View cpBtn = railButton("▶", "CarPlay", v -> showCarPlayPane());
         cpBtn.setOnLongClickListener(v -> { openCarPlay(); return true; });
-        rail.addView(cpBtn);
+        railBtns.addView(cpBtn);
         View dkBtn = railButton("🧭", t("ملك الصحراء", "Desert King"), v -> showDesertPane());
         dkBtn.setOnLongClickListener(v -> { openDesertKing(); return true; });
-        rail.addView(dkBtn);
+        railBtns.addView(dkBtn);
         View ytBtn = railButton("▶︎", "YouTube", v -> showYouTubePane());
         ytBtn.setOnLongClickListener(v -> { String yt = findPkg("youtube"); if (yt != null) launch(yt); return true; });
-        rail.addView(ytBtn);
-        rail.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
-        rail.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
-        rail.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
+        railBtns.addView(ytBtn);
+        railBtns.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
+        railBtns.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
+        railBtns.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
+        // آخر زر بدون مسافة تحته، عشان ينتهي مع حد النافذة.
+        View lastBtn = railBtns.getChildAt(railBtns.getChildCount() - 1);
+        ((LinearLayout.LayoutParams) lastBtn.getLayoutParams()).bottomMargin = 0;
+        rail.getViewTreeObserver().addOnGlobalLayoutListener(this::alignRail);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.MATCH_PARENT);
 
         // المساحة الرئيسية
@@ -514,6 +536,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 return true;
             }
         };
+        heroView = hero;
         GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{0x66101626, 0x99070A12} : new int[]{0xCCFFFFFF, 0xCCE9EDF4});
         hg.setCornerRadius(dp(26));
@@ -1010,8 +1033,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         } else if ("bt".equals(s)) {
             mediaExtra.addView(extraBtn("🔄 " + t("إعادة الربط", "Reconnect"), v -> btDevices()));
             mediaExtra.addView(extraBtn("⚙ " + t("بلوتوث السيارة", "Car Bluetooth"), v -> openBtApp()));
-        } else if ("bt".equals(s)) {
-            mediaExtra.addView(extraBtn("🔗 " + t("إعادة الربط / تغيير الجوال", "Reconnect / switch phone"), v -> btDevices()));
         } else if ("radio".equals(s)) {
             mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
             mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
@@ -1020,29 +1041,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     .setTitle(t("خدمة الراديو", "Radio service")).setMessage(radio().methodList() + "\n\n" + radio().where)
                     .setPositiveButton(t("تم", "OK"), null).show()));
         }
-    }
-
-    /** قائمة الجوالات المربوطة بالسيارة: الضغط على جوال يعيد الاتصال فيه. */
-    private void btDevices() {
-        if (bt == null) bt = new BtMusic(this);
-        List<android.bluetooth.BluetoothDevice> ds = bt.paired();
-        android.bluetooth.BluetoothDevice cur = bt.connectedDevice();
-        if (ds.isEmpty()) { openBtApp(); return; }
-        String[] names = new String[ds.size()];
-        for (int i = 0; i < ds.size(); i++) {
-            android.bluetooth.BluetoothDevice d = ds.get(i);
-            names[i] = (cur != null && cur.getAddress().equals(d.getAddress()) ? "✓ " : "📱 ") + (d.getName() != null ? d.getName() : d.getAddress());
-        }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle(t("الجوالات المربوطة بالسيارة", "Paired phones"))
-                .setItems(names, (dlg, i) -> {
-                    boolean ok = bt.connectTo(ds.get(i).getAddress());
-                    Toast.makeText(this, ok ? t("يعيد الاتصال…", "Reconnecting…") : t("أفتح إعدادات بلوتوث السيارة", "Opening car Bluetooth"), Toast.LENGTH_SHORT).show();
-                    if (!ok) openBtApp();
-                    ui.postDelayed(this::showMedia, 3000);
-                })
-                .setNeutralButton(t("بلوتوث السيارة", "Car Bluetooth"), (dlg, w) -> openBtApp())
-                .setNegativeButton(t("إغلاق", "Close"), null).show();
     }
 
     /** يفتح شاشة البلوتوث الأصلية في السيارة (للربط بجوال جديد). */
@@ -1146,12 +1144,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 .setItems(items, (d, i) -> {
                     android.bluetooth.BluetoothDevice dv = ds.get(i);
                     boolean ok = l.isConnected(dv) ? l.disconnect(dv) && l.connect(dv) : l.connect(dv);
+                    if (!ok) { if (bt == null) bt = new BtMusic(this); ok = bt.connectTo(dv.getAddress()); }
+                    if (!ok) openBtApp();
                     Toast.makeText(this, ok ? t("يربط ", "Connecting ") + BtLink.name(dv) + "…" : t("ما قدرت أربطه: ", "Couldn't connect: ") + l.info, Toast.LENGTH_LONG).show();
                     ui.postDelayed(this::showMedia, 4000);
                 })
-                .setNeutralButton(t("إعدادات البلوتوث", "Bluetooth settings"), (d, w) -> {
-                    try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
-                })
+                .setNeutralButton(t("بلوتوث السيارة", "Car Bluetooth"), (d, w) -> openBtApp())
                 .setNegativeButton(t("إغلاق", "Close"), null).show();
     }
     private TextView coverText;
