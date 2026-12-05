@@ -128,6 +128,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     @Override public void onRequestPermissionsResult(int rc, String[] p, int[] g) {
         super.onRequestPermissionsResult(rc, p, g);
         if (rc == 7 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) usb().scan();
+        if (rc == 8 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) refreshWeather(true);
     }
 
     private final android.content.BroadcastReceiver usbRx = new android.content.BroadcastReceiver() {
@@ -176,6 +177,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     private void mediaTick() {
         showMedia();
+        refreshWeather(false);
         ui.postDelayed(this::mediaTick, 1000);
     }
 
@@ -572,7 +574,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout srcRow = new LinearLayout(this);
         srcRow.setPadding(0, 0, 0, dp(12));
         String[][] srcs = {{"CarPlay", "carplay"}, {t("بلوتوث", "Bluetooth"), "bt"}, {t("راديو", "Radio"), "radio"}, {"USB", "usb"}};
-        for (int i = 0; i < 4; i++) { srcChips[i] = srcChip(srcs[i][0], srcs[i][1]); srcRow.addView(srcChips[i]); }
+        // المصادر في صفين: CarPlay وبلوتوث، ثم راديو وUSB.
+        srcRow.setOrientation(LinearLayout.VERTICAL);
+        for (int r2 = 0; r2 < 2; r2++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, r2 == 0 ? 0 : dp(6), 0, 0);
+            for (int i = r2 * 2; i < r2 * 2 + 2; i++) { srcChips[i] = srcChip(srcs[i][0], srcs[i][1]); row.addView(srcChips[i]); }
+            srcRow.addView(row);
+        }
         c2.addView(srcRow);
         mediaSrc = text("", 13, cSub, false);
         LinearLayout now = new LinearLayout(this);
@@ -673,6 +682,30 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         p3.setMargins(0, dp(12), 0, 0);
         p2.setMargins(0, 0, 0, 0);
         cards.addView(c2, p2);
+
+        // البطاقة 3: تحت الوسائط، افتراضياً الطقس.
+        LinearLayout c3 = card(null);
+        LinearLayout wr = new LinearLayout(this);
+        wr.setGravity(Gravity.CENTER_VERTICAL);
+        wIcon = text("🌡", 52, cText, false);
+        wr.addView(wIcon);
+        LinearLayout wt = new LinearLayout(this);
+        wt.setOrientation(LinearLayout.VERTICAL);
+        wt.setPadding(dp(14), 0, dp(6), 0);
+        wTemp = text("—", 40, cText, true);
+        wDesc = text(t("الطقس", "Weather"), 16, cSub, false);
+        wt.addView(wTemp);
+        wt.addView(wDesc);
+        wr.addView(wt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        c3.addView(wr);
+        wMore = text("", 14, cSub, false);
+        wMore.setPadding(0, dp(8), 0, 0);
+        c3.addView(wMore);
+        c3.setOnClickListener(v -> refreshWeather(true));
+        LinearLayout.LayoutParams p4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p4.setMargins(0, dp(12), 0, 0);
+        cards.addView(c3, p4);
+        showWeather(weather != null ? weather : Weather.cached(this));
 
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", 3.4f));
@@ -853,11 +886,43 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private final TextView[] srcChips = new TextView[4];
     private TextView mediaDiag;
     private LinearLayout mediaExtra, mediaNow, mediaKeys;
+    private TextView wIcon, wTemp, wDesc, wMore;
+    private Weather weather;
+    private long weatherTry;
+
+    private void showWeather(Weather w) {
+        if (wTemp == null || w == null) return;
+        boolean has = !Double.isNaN(w.temp);
+        wIcon.setText(w.icon());
+        wTemp.setText(has ? Math.round(w.temp) + "°" : "—");
+        String d = w.text(en());
+        if (!w.place.isEmpty()) d = d.isEmpty() ? w.place : d + "  ·  " + w.place;
+        wDesc.setText(has ? d : "no-location".equals(w.error) ? t("أنتظر موقع السيارة…", "Waiting for location…") : t("يحتاج إنترنت (نقطة اتصال الجوال)", "Needs internet (phone hotspot)"));
+        StringBuilder m = new StringBuilder();
+        if (!Double.isNaN(w.hi)) m.append("↑ ").append(Math.round(w.hi)).append("°   ↓ ").append(Math.round(w.lo)).append("°");
+        if (!Double.isNaN(w.wind)) m.append("   💨 ").append(Math.round(w.wind)).append(t(" كم/س", " km/h"));
+        if (w.humidity >= 0) m.append("   💧 ").append(w.humidity).append("%");
+        if (w.at > 0 && System.currentTimeMillis() - w.at > 90 * 60000L)
+            m.append("\n").append(t("آخر تحديث ", "Updated ")).append(new SimpleDateFormat("h:mm", Locale.ENGLISH).format(new Date(w.at)));
+        wMore.setText(m.toString());
+    }
+
+    /** يحدّث الطقس كل نص ساعة، أو فوراً لو ضغطت على البطاقة. */
+    private void refreshWeather(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - weatherTry < 30 * 60000L) return;
+        weatherTry = now;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 8);
+            return;
+        }
+        if (force && wDesc != null) wDesc.setText(t("يحدّث…", "Updating…"));
+        bg.post(() -> { Weather w = Weather.fetch(this); ui.post(() -> { if (!Double.isNaN(w.temp)) weather = w; showWeather(w); }); });
+    }
 
     /** البطاقة مختصرة (المصادر والصوت فقط) لما يكون CarPlay هو المصدر ونافذته ظاهرة: أغانيه تتحكم فيها من نافذته. */
     private void compactCard(boolean c) {
         int v = c ? View.GONE : View.VISIBLE;
-        mediaNow.setVisibility(v);
         mediaKeys.setVisibility(v);
         mediaTime.setVisibility(v);
         mediaExtra.setVisibility(v);
@@ -1009,8 +1074,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         TextView tv = text(label, 15, cText, true);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(14), dp(8), dp(14), dp(8));
-        tv.setTextSize(14);
-        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+        tv.setTextSize(16);
+        tv.setPadding(dp(4), dp(10), dp(4), dp(10));
         tv.setSingleLine(true);
         tv.setOnClickListener(v -> selectSource(key));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1113,7 +1178,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         boolean compact = "carplay".equals(sk) && "carplay".equals(paneMode);
         compactCard(compact);
         if (compact) {
-            if (mediaDiag != null) mediaDiag.setText(t("أغاني CarPlay تتحكم فيها من نافذته", "Control CarPlay music in its window"));
+            boolean hasSong = !songName.isEmpty();
+            mediaTitle.setText(hasSong ? songName : "CarPlay");
+            mediaArtist.setText(hasSong && !songArtist.isEmpty() ? songArtist : t("التحكم بالأغاني من نافذة CarPlay", "Control music in the CarPlay window"));
+            boolean cv = hasSong && songCover != null;
+            if (cv) mediaCover.setImageBitmap(songCover); else mediaCover.setImageDrawable(null);
+            coverText.setVisibility(cv ? View.GONE : View.VISIBLE);
+            if (mediaDiag != null) mediaDiag.setText("");
             return;
         }
         if ("usb".equals(sk) || "radio".equals(sk)) { showOtherSource(sk); return; }

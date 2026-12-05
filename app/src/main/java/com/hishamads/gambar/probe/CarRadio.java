@@ -29,6 +29,7 @@ public class CarRadio {
     public volatile String info = "راديو: …";
     public String where = "";
     private boolean searching;
+    private int tried;
 
     public CarRadio(Context c) { ctx = c.getApplicationContext(); }
 
@@ -47,7 +48,7 @@ public class CarRadio {
                 String n = s.name.toLowerCase(Locale.ROOT);
                 // نبدأ بالخدمات اللي اسمها يدل على الراديو أو الوسائط.
                 if (n.contains("radio")) q.addFirst(new ComponentName(p, s.name));
-                else if (n.contains("media") || n.contains("music")) q.addLast(new ComponentName(p, s.name));
+                else if (n.contains("media") || n.contains("music") || p.startsWith("com.zhonghong")) q.addLast(new ComponentName(p, s.name));
             }
         }
         info = "راديو: يدوّر في " + q.size() + " خدمة";
@@ -56,9 +57,14 @@ public class CarRadio {
 
     private void tryNext(Deque<ComponentName> q) {
         ComponentName cn = q.pollFirst();
-        if (cn == null) { searching = false; info = "راديو ✗ ما لقيت خدمة الراديو"; return; }
+        if (cn == null) { searching = false; info = "راديو ✗ ما لقيت خدمة الراديو — " + tried; return; }
+        tried++;
+        info = "راديو: يجرّب " + cn.getClassName().replaceAll(".*\\.", "") + " (باقي " + q.size() + ")";
+        final boolean[] done = {false};
         ServiceConnection sc = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName n, IBinder b) {
+                if (done[0]) return;
+                done[0] = true;
                 String d = "";
                 try { d = b.getInterfaceDescriptor(); } catch (Throwable ignored) { }
                 if (ITF.equals(d) && setup(n.getPackageName(), b)) { where = n.getClassName(); searching = false; return; }
@@ -69,7 +75,14 @@ public class CarRadio {
         };
         boolean ok = false;
         try { ok = ctx.bindService(new Intent().setComponent(cn), sc, Context.BIND_AUTO_CREATE); } catch (Throwable ignored) { }
-        if (!ok) tryNext(q);
+        if (!ok) { done[0] = true; tryNext(q); return; }
+        // بعض الخدمات ما ترد أبداً: بعد ثانيتين ننتقل للي بعدها.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (done[0]) return;
+            done[0] = true;
+            try { ctx.unbindService(sc); } catch (Throwable ignored) { }
+            tryNext(q);
+        }, 2000);
     }
 
     private boolean setup(String pkg, IBinder b) {
