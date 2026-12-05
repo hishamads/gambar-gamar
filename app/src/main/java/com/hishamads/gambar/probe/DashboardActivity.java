@@ -692,6 +692,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         vol.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         vol.setGravity(Gravity.CENTER_VERTICAL);
         vol.setPadding(0, dp(16), 0, 0);
+        // زر كتم واضح: يحفظ مستوى الصوت ويرجعه عند إلغاء الكتم.
+        muteBtn = text("🔊", 26, cText, true);
+        muteBtn.setGravity(Gravity.CENTER);
+        muteBtn.setOnClickListener(v -> toggleMute());
+        LinearLayout.LayoutParams mbp = new LinearLayout.LayoutParams(dp(64), dp(52));
+        mbp.setMargins(0, 0, dp(8), 0);
+        vol.addView(muteBtn, mbp);
         vol.addView(volKey("−", -1));
         volBar = new android.widget.SeekBar(this);
         volBar.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
@@ -1240,6 +1247,24 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         return tv;
     }
 
+    private TextView muteBtn;
+
+    private void toggleMute() {
+        try {
+            AudioManager am = audio();
+            int v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (v > 0) {
+                prefs.edit().putInt("volBeforeMute", v).apply();
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+            } else {
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int back = prefs.getInt("volBeforeMute", Math.max(1, max * 3 / 10));
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(1, Math.min(max, back)), 0);
+            }
+        } catch (Throwable ignored) { }
+        showVolume();
+    }
+
     private void showVolume() {
         if (volBar == null) return;
         try {
@@ -1247,7 +1272,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), v = am.getStreamVolume(AudioManager.STREAM_MUSIC);
             volBar.setMax(max);
             volBar.setProgress(v);
-            volText.setText((v == 0 ? "🔇 " : "🔊 ") + t("الصوت ", "Volume ") + v + " / " + max);
+            volText.setText(v == 0 ? t("🔇 الصوت مكتوم", "🔇 Muted") : "🔊 " + t("الصوت ", "Volume ") + v + " / " + max);
+            if (muteBtn != null) {
+                boolean m = v == 0;
+                muteBtn.setText(m ? "🔇" : "🔊");
+                muteBtn.setBackground(m ? round(cRed, 16) : outlined(cCard2, cAccent, 16));
+                volBar.setAlpha(m ? 0.4f : 1f);
+            }
         } catch (Throwable ignored) { }
     }
 
