@@ -176,6 +176,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     };
 
     private TextView topBrand;
+    private LauncherArt art;
+    private int carFrameNow = -1;
 
     private void mediaTick() {
         if (fullBtn != null && paneClose != null) fullBtn.setVisibility(paneClose.getVisibility() == View.VISIBLE || fullscreen ? View.VISIBLE : View.GONE);
@@ -471,7 +473,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         driverLeft = !"right".equals(prefs.getString("driver", "left"));
 
         FrameLayout rootFrame = new FrameLayout(this);
-        if (dark) rootFrame.setBackground(new Starfield());
+        if (art == null) art = LauncherArt.load(this);
+        if (dark && art.background != null && prefs.getBoolean("carBg", true)) {
+            // نفس خلفية واجهة السيارة، مقصوصة على مقاس الشاشة.
+            android.widget.ImageView bgv = new android.widget.ImageView(this);
+            bgv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            bgv.setImageDrawable(art.background);
+            rootFrame.addView(bgv, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            rootFrame.setBackgroundColor(0xFF000000);
+        } else if (dark) rootFrame.setBackground(new Starfield());
         else rootFrame.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6F7FA, 0xFFE3E7EF}));
 
         LinearLayout root = new LinearLayout(this);
@@ -622,7 +632,25 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cpOverlay.setOrientation(LinearLayout.VERTICAL);
         cpOverlay.setGravity(Gravity.CENTER);
         android.widget.ImageView hIcon = new android.widget.ImageView(this);
-        hIcon.setImageDrawable(carImage());
+        hIcon.setImageDrawable(art != null && !art.frames.isEmpty() ? art.frame(prefs.getInt("carFrame", 0)) : carImage());
+        if (art != null && !art.frames.isEmpty()) {
+            // اسحب يمين ويسار على السيارة عشان تدوّرها (صور الواجهة الأصلية 360°).
+            final float[] st = new float[2];
+            hIcon.setOnTouchListener((v, ev) -> {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: st[0] = ev.getX(); st[1] = prefs.getInt("carFrame", 0); return true;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        int fr = (int) st[1] + Math.round((st[0] - ev.getX()) / dp(14));
+                        int n = art.frames.size();
+                        fr = ((fr % n) + n) % n;
+                        if (fr != carFrameNow) { carFrameNow = fr; ((android.widget.ImageView) v).setImageDrawable(art.frame(fr)); }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP: prefs.edit().putInt("carFrame", carFrameNow).apply(); return true;
+                }
+                return false;
+            });
+        }
         hIcon.setAdjustViewBounds(true);
         // لا نكبّر الصورة فوق مقاسها الأصلي (حتى تبقى واضحة)، ونخليها بحدود ثلثي النافذة.
         hIcon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
@@ -1877,6 +1905,19 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(sRow(dlg, "⇄", t("جهة السائق", "Driver side"), t("مكان الشريط الجانبي والنافذة", "Side bar and window placement"),
                 "left".equals(side) ? t("يسار", "Left") : t("يمين", "Right"),
                 () -> { prefs.edit().putString("driver", "left".equals(side) ? "right" : "left").apply(); }));
+        boolean cbg = prefs.getBoolean("carBg", true);
+        v.addView(sRow(dlg, "🚗", t("خلفية وصورة السيارة", "Car background and image"),
+                (art != null && !art.frames.isEmpty() ? t("السيارة تدور بالسحب", "Drag to rotate") + " (" + art.frames.size() + ")" : t("ما لقيت صور تدوير", "No rotation frames found"))
+                        + "  ·  " + t("اضغط مطوّلاً للتفاصيل", "long-press for details"),
+                art != null && art.background != null ? (cbg ? t("خلفية السيارة", "Car background") : t("النجوم", "Stars")) : t("النجوم", "Stars"),
+                () -> prefs.edit().putBoolean("carBg", !cbg).apply()));
+        v.getChildAt(v.getChildCount() - 1).setOnLongClickListener(x -> {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                    .setTitle(t("صور الواجهة", "Launcher art"))
+                    .setMessage((art == null ? "—" : t("الخلفية: ", "Background: ") + art.bgName + "\n" + t("التدوير: ", "Rotation: ") + art.framesName + " ×" + art.frames.size() + "\n\n" + art.report))
+                    .setPositiveButton(t("تم", "OK"), null).show();
+            return true;
+        });
         v.addView(sRow(dlg, "Aa", t("اللغة", "Language"), null, en() ? "English" : "العربية",
                 () -> { prefs.edit().putString("lang", en() ? "ar" : "en").apply(); }));
 
