@@ -199,9 +199,42 @@ public class BtMusic {
     }
 
     /** يطلب من خدمة بلوتوث السيارة الاتصال بجهاز (بعنوانه). يرجع false لو ما لقى أمر مناسب. */
+    /** الأجهزة المربوطة من خدمة السيارة: [اسم، عنوان]. */
+    public java.util.List<String[]> zhDevices() {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        String raw = get("getDevices");
+        try {
+            org.json.JSONArray a = raw.trim().startsWith("[") ? new org.json.JSONArray(raw)
+                    : new org.json.JSONObject(raw).optJSONArray(new org.json.JSONObject(raw).keys().next());
+            for (int i = 0; a != null && i < a.length(); i++) {
+                Object o = a.get(i);
+                if (o instanceof org.json.JSONObject) {
+                    org.json.JSONObject j = (org.json.JSONObject) o;
+                    String name = j.optString("name", j.optString("deviceName", j.optString("remoteName", "")));
+                    String addr = j.optString("address", j.optString("addr", j.optString("mac", j.optString("deviceAddress", ""))));
+                    if (!addr.isEmpty() || !name.isEmpty()) out.add(new String[]{name.isEmpty() ? addr : name, addr});
+                } else out.add(new String[]{o.toString(), o.toString()});
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** عنوان الجهاز المتصل الحالي (لو الخدمة تعطيه). */
+    public String connectedAddress() {
+        String cd = get("getConnectDevice");
+        if (cd.trim().startsWith("{")) return pick(cd, "address", "addr", "mac", "deviceAddress");
+        return "";
+    }
+
     public boolean connectTo(String address) {
         connect();
         if (svc == null) return false;
+        // أمر الاتصال من خدمة السيارة: CMD_CONNECT = 7، ومعه عنوان الجهاز.
+        try {
+            svc.getClass().getMethod("setCmd", int.class, String.class, String.class).invoke(svc, 7, address, "");
+            info = "BT ✓ CMD_CONNECT " + address;
+            return true;
+        } catch (Throwable ignored) { }
         try {
             for (Method m : svc.getClass().getMethods()) {
                 String n = m.getName().toLowerCase(Locale.ROOT);

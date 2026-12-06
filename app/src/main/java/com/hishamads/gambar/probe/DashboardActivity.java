@@ -175,12 +175,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         @Override public void onReceive(Context c, Intent i) { showVolume(); }
     };
 
-    private TextView topBrand;
+    private TextView topBrand, topFull;
     private LauncherArt art;
     private int carFrameNow = -1;
 
     private void mediaTick() {
-        if (fullBtn != null && paneClose != null) fullBtn.setVisibility(paneClose.getVisibility() == View.VISIBLE || fullscreen ? View.VISIBLE : View.GONE);
+        if (fullBtn != null) fullBtn.setVisibility(fullscreen ? View.VISIBLE : View.GONE);
+        if (topFull != null && paneClose != null) topFull.setVisibility(paneClose.getVisibility() == View.VISIBLE && !fullscreen ? View.VISIBLE : View.GONE);
         if (topBrand != null && paneClose != null) topBrand.setVisibility(paneClose.getVisibility() == View.VISIBLE ? View.VISIBLE : View.INVISIBLE);
         showMedia();
         refreshWeather(false);
@@ -550,6 +551,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout.LayoutParams pcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pcp.setMargins(dp(20), 0, 0, 0);
         top.addView(paneClose, pcp);
+        // زر ملء الشاشة في الشريط العلوي (برا النافذة عشان ما يغطي شي من CarPlay).
+        topFull = text("⤢  " + t("ملء الشاشة", "Full screen"), 17, cAccent, true);
+        topFull.setBackground(outlined(cCard, cAccent, 16));
+        topFull.setPadding(dp(16), dp(8), dp(16), dp(8));
+        topFull.setVisibility(View.GONE);
+        topFull.setOnClickListener(x -> setFullscreen(true));
+        LinearLayout.LayoutParams tfp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tfp.setMargins(dp(10), 0, 0, 0);
+        top.addView(topFull, tfp);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         // شعار صغير في الأعلى يظهر لما يكون فيه تطبيق مفتوح في النافذة (الشعار الكبير يختفي تحته).
@@ -692,12 +702,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
         // ملك الصحراء داخل نفس النافذة (يُنشأ عند أول فتح)
         heroFrame = hero;
-        fullBtn = text("⤢", 26, cAccent, true);
+        // في ملء الشاشة: زر رجوع صغير في منتصف الحافة العلوية، يخف بعد 3 ثواني.
+        fullBtn = text("⤡  " + t("رجوع", "Exit"), 15, cAccent, true);
         fullBtn.setGravity(Gravity.CENTER);
+        fullBtn.setPadding(dp(16), dp(4), dp(16), dp(4));
         fullBtn.setBackground(outlined(0xCC0B0F1A, cAccent, 14));
-        fullBtn.setOnClickListener(x -> setFullscreen(!fullscreen));
-        FrameLayout.LayoutParams fbl = new FrameLayout.LayoutParams(dp(54), dp(54), Gravity.TOP | Gravity.END);
-        fbl.setMargins(0, dp(10), dp(10), 0);
+        fullBtn.setOnClickListener(x -> setFullscreen(false));
+        FrameLayout.LayoutParams fbl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        fbl.setMargins(0, dp(2), 0, 0);
         hero.addView(fullBtn, fbl);
         fullBtn.setVisibility(View.GONE);
         dkView = null;
@@ -781,6 +793,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         mediaExtra = new LinearLayout(this);
         mediaExtra.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         mediaExtra.setPadding(0, dp(8), 0, 0);
+        mediaExtra.setMinimumHeight(dp(56));
         c2.addView(mediaExtra);
         lastExtra = "";
         // الضغط على شريط التقدّم ينقل الأغنية (في الفلاش).
@@ -1083,11 +1096,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     /** البطاقة مختصرة (المصادر والصوت فقط) لما يكون CarPlay هو المصدر ونافذته ظاهرة: أغانيه تتحكم فيها من نافذته. */
     private void compactCard(boolean c) {
-        int v = c ? View.GONE : View.VISIBLE;
+        // نخفيها بدون ما تنشال، عشان يبقى طول البطاقة ثابت.
+        int v = c ? View.INVISIBLE : View.VISIBLE;
         mediaKeys.setVisibility(v);
         mediaTime.setVisibility(v);
         mediaExtra.setVisibility(v);
-        if (c) mediaProg.setVisibility(View.GONE);
+        if (c) mediaProg.setVisibility(View.INVISIBLE);
     }
     private String lastExtra = "";
     private UsbPlayer usbP;
@@ -1151,7 +1165,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn("📂 " + t("القائمة", "List"), v -> usbList()));
             mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
         } else if ("bt".equals(s)) {
-            mediaExtra.addView(extraBtn("ⓘ " + t("تفاصيل البلوتوث", "Bluetooth details"), v -> {
+            mediaExtra.addView(extraBtn("📱 " + t("الكل", "All"), v -> btAll()));
+            mediaExtra.addView(extraBtn("ⓘ", v -> {
                 if (bt == null) { bt = new BtMusic(this); bt.connect(); }
                 android.widget.ScrollView sv = new android.widget.ScrollView(this);
                 TextView tv = new TextView(this);
@@ -1180,6 +1195,37 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     /** يفتح شاشة البلوتوث الأصلية في السيارة (للربط بجوال جديد). */
+    /** كل الأجهزة المربوطة بالسيارة: المتصل عليه ✓، والضغط على جهاز يتصل فيه. */
+    private void btAll() {
+        if (bt == null) { bt = new BtMusic(this); bt.connect(); }
+        List<String[]> ds = bt.zhDevices();
+        if (ds.isEmpty()) for (android.bluetooth.BluetoothDevice d : btl().paired()) ds.add(new String[]{BtLink.name(d), d.getAddress()});
+        String curName = bt.deviceName(), curAddr = bt.connectedAddress();
+        if (ds.isEmpty()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                    .setTitle(t("الأجهزة", "Devices"))
+                    .setMessage(t("ما قدرت أقرأ قائمة الأجهزة من السيارة.\n\n", "Couldn't read the device list.\n\n") + "getDevices = " + bt.get("getDevices"))
+                    .setPositiveButton(t("بلوتوث السيارة", "Car Bluetooth"), (d, w) -> openBtApp())
+                    .setNegativeButton(t("إغلاق", "Close"), null).show();
+            return;
+        }
+        String[] items = new String[ds.size()];
+        for (int i = 0; i < ds.size(); i++) {
+            boolean on = (!curAddr.isEmpty() && curAddr.equalsIgnoreCase(ds.get(i)[1])) || (!curName.isEmpty() && curName.equals(ds.get(i)[0]));
+            items[i] = (on ? "✓  " : "○  ") + ds.get(i)[0] + (on ? t("   — متصل", "   — connected") : t("   — غير متصل", "   — not connected"));
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(t("الأجهزة المربوطة بالسيارة", "Paired devices"))
+                .setItems(items, (d, i) -> {
+                    String[] dv = ds.get(i);
+                    boolean ok = bt.connectTo(dv[1]);
+                    Toast.makeText(this, ok ? t("يتصل بـ ", "Connecting to ") + dv[0] + "…" : t("ما قدرت أتصل: ", "Couldn't connect: ") + bt.info, Toast.LENGTH_LONG).show();
+                    ui.postDelayed(this::showMedia, 4000);
+                })
+                .setNeutralButton(t("بلوتوث السيارة", "Car Bluetooth"), (d, w) -> openBtApp())
+                .setNegativeButton(t("إغلاق", "Close"), null).show();
+    }
+
     private void openBtApp() {
         try {
             Intent li = getPackageManager().getLaunchIntentForPackage("com.zhonghong.bluetooth");
@@ -1784,7 +1830,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         fullscreen = on;
         int v = on ? View.GONE : View.VISIBLE;
         for (View x : new View[]{railView, topView, cardsView, cardsGrip}) if (x != null) x.setVisibility(v);
-        if (fullBtn != null) fullBtn.setText(on ? "⤡" : "⤢");
+        if (fullBtn != null) {
+            fullBtn.setVisibility(on ? View.VISIBLE : View.GONE);
+            fullBtn.setAlpha(1f);
+            fullBtn.bringToFront();
+            if (on) fullBtn.postDelayed(() -> fullBtn.animate().alpha(0.35f).setDuration(400), 3000);
+        }
         if (heroFrame != null) heroFrame.post(() -> { if ("split".equals(paneMode)) layoutSplit(true); afterResize(); });
     }
 

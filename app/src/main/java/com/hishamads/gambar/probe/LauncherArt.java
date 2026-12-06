@@ -74,8 +74,11 @@ public final class LauncherArt {
         for (Map.Entry<String, List<int[]>> e : groups.entrySet()) {
             String p = e.getKey();
             if (e.getValue().size() >= 6) report.append("مجموعة: ").append(p).append(" ×").append(e.getValue().size()).append('\n');
-            boolean carLike = p.contains("car") || p.contains("360") || p.contains("rotat") || p.contains("vehicle") || p.contains("model") || p.contains("gs8") || p.contains("turn");
-            if (!carLike || e.getValue().size() < 8) continue;
+            boolean carLike = p.contains("car") || p.contains("360") || p.contains("rotat") || p.contains("vehicle") || p.contains("gs8");
+            boolean junk = p.contains("bg") || p.contains("wave") || p.contains("anim") || p.contains("light") || p.contains("load") || p.contains("icon") || p.contains("btn") || p.contains("door") || p.contains("seat");
+            if (!carLike || junk || e.getValue().size() < 12) continue;
+            // لازم تكون صورة سيارة كبيرة فعلاً، مو أيقونة.
+            try { Drawable d0 = lc.getResources().getDrawable(e.getValue().get(0)[1], null); if (d0.getIntrinsicWidth() < 500) continue; } catch (Throwable x) { continue; }
             if (best == null || e.getValue().size() > best.size()) { best = e.getValue(); framesName = p; }
         }
         if (best != null) {
