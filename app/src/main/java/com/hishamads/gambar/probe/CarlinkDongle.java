@@ -402,7 +402,7 @@ public class CarlinkDongle {
      */
     /** true = مايك الدنقل/الجوال (ما نسجّل من السيارة)، false = مايك السيارة. */
     public volatile boolean boxMic;
-    private int peak, sendFails;
+    private int peak, micFails;
     private long lastPeakLog;
 
     /** يغيّر مصدر المايك وهو شغّال. */
@@ -462,12 +462,12 @@ public class CarlinkDongle {
                         b.putShort(v);
                         if (chOut == 2) b.putShort(v);
                     }
-                    if (send(T_AUDIO, b.array())) micPackets++; else sendFails++;
+                    if (send(T_AUDIO, b.array())) micPackets++; else micFails++;
                     // مستوى الصوت كل ثانيتين: لو صفر يعني المايك يسجّل صمت.
                     for (int i = 0; i < r; i++) peak = Math.max(peak, Math.abs(pcm[i]));
                     if (System.currentTimeMillis() - lastPeakLog > 2000) {
                         lastPeakLog = System.currentTimeMillis();
-                        mlog("مستوى الصوت " + peak + (peak < 50 ? "  ← صمت!" : "") + "   أُرسل " + micPackets + (sendFails > 0 ? "  فشل " + sendFails : ""));
+                        mlog("مستوى الصوت " + peak + (peak < 50 ? "  ← صمت!" : "") + "   أُرسل " + micPackets + (micFails > 0 ? "  فشل " + micFails : ""));
                         peak = 0;
                     }
                 }
