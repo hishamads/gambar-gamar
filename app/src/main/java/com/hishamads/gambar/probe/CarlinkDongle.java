@@ -365,10 +365,12 @@ public class CarlinkDongle {
             }
         }
         // صوت الطرف الثاني في المكالمة: نقيس قوته عشان نعرف متى المايك يلقط صداه من السماعات.
-        if (inCall) {
+        if (micOn && !seenKeys.contains(key)) { seenKeys.add(key); mlog("صوت وارد أثناء المايك: نوع " + audioType + " صيغة " + decode); }
+        // أي صوت يطلع من السماعات والمايك شغّال (مكالمة أو مساعد) ممكن يرجع صدى.
+        if (micOn) {
             int p = 0;
             for (int i = 12; i + 1 < 12 + n; i += 8) p = Math.max(p, Math.abs((short) ((d[i] & 0xff) | (d[i + 1] << 8))));
-            if (p > 500) { farUntil = System.currentTimeMillis() + 400; farPeak = Math.max(p, (int) (farPeak * 0.9f)); }
+            if (p > 300) { farUntil = System.currentTimeMillis() + 700; farPeak = Math.max(p, (int) (farPeak * 0.9f)); }
         }
         // كتابة بدون انتظار، حتى ما يتأخر استقبال الصورة واللمس
         t.write(d, 12, n & ~1, android.media.AudioTrack.WRITE_NON_BLOCKING);
@@ -414,6 +416,7 @@ public class CarlinkDongle {
     /** مانع الصدى: يخفض المايك وقت ما الطرف الثاني يتكلم، إلا إذا أنت تتكلم بصوت أعلى من الصدى. */
     public volatile boolean echoSup = true;
     private volatile boolean inCall;
+    private final java.util.Set<Integer> seenKeys = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private volatile long farUntil;
     private volatile int farPeak;
     private float echoEst, echoGain = 1f;
@@ -484,14 +487,14 @@ public class CarlinkDongle {
                     int mp = 0;
                     for (int i = 0; i < r; i++) mp = Math.max(mp, Math.abs(pcm[i]));
                     float g = gain;
-                    if (inCall && echoSup) {
+                    if (echoSup) {
                         float target = 1f;
                         if (System.currentTimeMillis() < farUntil) {
                             // نتعلم مستوى الصدى المعتاد وقت كلام الطرف الثاني
                             echoEst = echoFrames == 0 ? mp : echoEst * 0.95f + mp * 0.05f;
                             echoFrames++;
-                            boolean youTalk = echoFrames > 25 && mp > echoEst * 2.5f && mp > 1500;
-                            if (!youTalk) { target = 0.06f; cutFrames++; }
+                            boolean youTalk = echoFrames > 25 && mp > echoEst * 3f && mp > 2500;
+                            if (!youTalk) { target = 0.02f; cutFrames++; }
                         }
                         // تغيير تدريجي حتى ما يطلع تقطيع
                         echoGain += (target - echoGain) * (target < echoGain ? 0.6f : 0.25f);
@@ -510,7 +513,7 @@ public class CarlinkDongle {
                     if (System.currentTimeMillis() - lastPeakLog > 2000) {
                         lastPeakLog = System.currentTimeMillis();
                         mlog("مستوى الصوت " + peak + (peak < 50 ? "  ← صمت!" : "") + "   أُرسل " + micPackets + (micFails > 0 ? "  فشل " + micFails : "")
-                                + (inCall ? "   صدى≈" + (int) echoEst + " خُفض " + cutFrames : ""));
+                                + (echoFrames > 0 ? "   صدى≈" + (int) echoEst + " خُفض " + cutFrames : ""));
                         peak = 0;
                     }
                 }
@@ -525,7 +528,7 @@ public class CarlinkDongle {
         micThread.start();
     }
 
-    private void stopMic() { echoFrames = 0; cutFrames = 0; if (micOn) mlog("إيقاف المايك، أُرسل " + micPackets); micOn = false; micGen++; }
+    private void stopMic() { seenKeys.clear(); echoFrames = 0; cutFrames = 0; if (micOn) mlog("إيقاف المايك، أُرسل " + micPackets); micOn = false; micGen++; }
 
     /**
      * هل CarPlay يمسك صوت السيارة؟ لما يكون المصدر بلوتوث السيارة (جوال ثاني) نتركه،
