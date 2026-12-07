@@ -886,12 +886,21 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", HERO_DEFAULT));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         // مقبض بين النافذة والبطاقات: اسحبه يمين ويسار لتغيير المقاس، وضغطتين ترجع الافتراضي.
-        View grip = splitGrip(hero, hp, cards);
-        cardsView = cards;
+        // عمود البطاقات يتمرّر لفوق وتحت عشان تبان البطاقات اللي تحت.
+        android.widget.ScrollView cardsScroll = new android.widget.ScrollView(this);
+        cardsScroll.setVerticalScrollBarEnabled(false);
+        cardsScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        cardsScroll.setFillViewport(true);
+        cardsScroll.addView(cards, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        cardsScroll.setScrollY(prefs.getInt("cardsScroll", 0));
+        cardsScroll.setOnScrollChangeListener((sv, x, y, ox, oy) -> prefs.edit().putInt("cardsScroll", y).apply());
+        View grip = splitGrip(hero, hp, cardsScroll);
+        cardsView = cardsScroll;
         cardsGrip = grip;
         LinearLayout.LayoutParams gripLp = new LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT);
-        if (driverLeft) { body.addView(hero, hp); body.addView(grip, gripLp); body.addView(cards, cp); }
-        else { body.addView(cards, cp); body.addView(grip, gripLp); body.addView(hero, hp); }
+        if (driverLeft) { body.addView(hero, hp); body.addView(grip, gripLp); body.addView(cardsScroll, cp); }
+        else { body.addView(cardsScroll, cp); body.addView(grip, gripLp); body.addView(hero, hp); }
+        cardsScroll.post(() -> cardsScroll.scrollTo(0, prefs.getInt("cardsScroll", 0)));
 
         setContentView(rootFrame);
         tickClockOnly();
