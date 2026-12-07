@@ -985,6 +985,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             dongle.boxMic = "box".equals(prefs.getString("micSrc", "car"));
             dongle.preferredSource = prefs.getInt("micSource", -1);
             dongle.echoSup = prefs.getBoolean("echoSup", true);
+            dongle.takeFocus = !"bt".equals(src());
             applyCallPrefs();
             dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);

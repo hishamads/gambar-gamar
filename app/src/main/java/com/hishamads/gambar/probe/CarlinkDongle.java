@@ -307,7 +307,22 @@ public class CarlinkDongle {
     // نوع الترميز ← (التردد، القنوات). PCM 16-bit little-endian.
     private static final int[][] DECODE = {{0, 0}, {44100, 2}, {44100, 2}, {8000, 1}, {48000, 2}, {16000, 1}, {24000, 1}, {16000, 2}};
     private final java.util.Map<Integer, android.media.AudioTrack> tracks = new java.util.HashMap<>();
-    private boolean focus;
+    private volatile boolean focus, focusFull;
+    private volatile long lastSoundAt;
+    private java.util.Timer focusWatch;
+
+    private synchronized void startFocusWatch() {
+        if (focusWatch != null) return;
+        focusWatch = new java.util.Timer("focus-watch", true);
+        focusWatch.schedule(new java.util.TimerTask() {
+            @Override public void run() {
+                if (focus && !micOn && System.currentTimeMillis() - lastSoundAt > 3000) {
+                    focus = false; focusFull = false;
+                    try { ((android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE)).abandonAudioFocus(null); } catch (Throwable ignored) { }
+                }
+            }
+        }, 1000, 1000);
+    }
     public volatile int audioPackets, badDecode, lastAudioCmd, lastCmd;
     private final java.util.Map<Integer, Integer> streamCount = new java.util.TreeMap<>();
 
@@ -357,12 +372,23 @@ public class CarlinkDongle {
             t.play();
             tracks.put(key, t);
             if (micOn) try { t.setVolume(callVol); } catch (Throwable ignored) { }
-            if (!focus && takeFocus) {
+        }
+        // نمسك صوت السيارة بس وقت ما CarPlay يطلع صوت فعلي، ونتركه بعد 3 ثواني سكوت
+        // عشان بلوتوث السيارة (جوال الراكب) يرجع يشتغل. التوجيه والمكالمات مسك مؤقت يخفض الباقي بدل ما يوقفه.
+        int sp = 0;
+        for (int i = 12; i + 1 < 12 + n; i += 32) sp = Math.max(sp, Math.abs((short) ((d[i] & 0xff) | (d[i + 1] << 8))));
+        if (sp > 150) {
+            lastSoundAt = System.currentTimeMillis();
+            boolean media = audioType == 1;
+            if (takeFocus && (!focus || (media && !focusFull))) {
                 focus = true;
+                focusFull = media;
                 try {
                     android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                    am.requestAudioFocus(null, android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.AUDIOFOCUS_GAIN);
+                    am.requestAudioFocus(null, android.media.AudioManager.STREAM_MUSIC,
+                            media ? android.media.AudioManager.AUDIOFOCUS_GAIN : android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
                 } catch (Throwable ignored) { }
+                startFocusWatch();
             }
         }
         // صوت الطرف الثاني في المكالمة: نقيس قوته عشان نعرف متى المايك يلقط صداه من السماعات.
