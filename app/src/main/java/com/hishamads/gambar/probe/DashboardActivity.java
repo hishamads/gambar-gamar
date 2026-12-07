@@ -976,6 +976,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             });
             dongle.night = cpNight();
             dongle.boxMic = "box".equals(prefs.getString("micSrc", "car"));
+            dongle.preferredSource = prefs.getInt("micSource", -1);
             dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);
         });
@@ -2001,6 +2002,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     prefs.edit().putString("micSrc", boxM ? "car" : "box").apply();
                     if (dongle != null) dongle.setBoxMic(!boxM);
                 }));
+        v.addView(sRow(dlg, "🧪", t("اختبار المايك", "Mic test"), t("تكلّم 3 ثواني، ويختار أفضل مصدر تلقائياً", "Speak for 3 seconds; picks the best source"), "", this::micTest));
+        v.addView(sRow(dlg, "📋", t("سجل المايك", "Mic log"), t("وش صار في آخر مكالمة أو أمر لجيميناي", "What happened in the last call or Gemini request"), "", this::micLogDialog));
         float mg = prefs.getFloat("micGain", 2.0f);
         v.addView(sRow(dlg, "🎤", t("حساسية المايك", "Mic gain"), t("لـ Siri والمكالمات", "For Siri and calls"), "×" + (int) mg,
                 () -> prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply()));
@@ -2088,6 +2091,64 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private boolean cpNight() {
         String m = prefs.getString("theme", "auto");
         return "dark".equals(m) || ("auto".equals(m) && night);
+    }
+
+    private void micLogDialog() {
+        StringBuilder sb = new StringBuilder();
+        if (dongle == null) sb.append(t("CarPlay غير متصل", "CarPlay not connected"));
+        else synchronized (dongle.micLog) { for (String l : dongle.micLog) sb.append(l).append('\n'); }
+        if (sb.length() == 0) sb.append(t("ما فيه شي للحين. سوّ مكالمة أو كلّم جيميناي ثم افتح السجل.", "Nothing yet. Make a call or talk to Gemini, then open the log."));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        TextView tv = text(sb.toString(), 15, cText, false);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(22), dp(8), dp(22), dp(8));
+        sv.addView(tv);
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("سجل المايك", "Mic log")).setView(sv)
+                .setPositiveButton(t("تم", "OK"), null).show();
+    }
+
+    /** يسجّل ثانية من كل مصدر مايك ويقيس الصوت، ويحفظ أعلى مصدر. */
+    private void micTest() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 6);
+            return;
+        }
+        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, t("تكلّم الحين بصوت عادي…", "Speak now…"), true);
+        bg.post(() -> {
+            int[] srcs = {android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, android.media.MediaRecorder.AudioSource.MIC,
+                    android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, android.media.MediaRecorder.AudioSource.CAMCORDER, android.media.MediaRecorder.AudioSource.DEFAULT};
+            String[] names = {"VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "CAMCORDER", "DEFAULT"};
+            StringBuilder r = new StringBuilder();
+            int best = -1, bestPeak = 0;
+            for (int i = 0; i < srcs.length; i++) {
+                android.media.AudioRecord rec = null;
+                try {
+                    int rate = 16000, min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                    rec = new android.media.AudioRecord(srcs[i], rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 6400));
+                    if (rec.getState() != android.media.AudioRecord.STATE_INITIALIZED) { r.append("✗ ").append(names[i]).append(t(": ما ينفتح\n", ": can't open\n")); continue; }
+                    rec.startRecording();
+                    short[] b = new short[640];
+                    int peak = 0;
+                    long end = System.currentTimeMillis() + 800;
+                    while (System.currentTimeMillis() < end) { int n = rec.read(b, 0, b.length); for (int k = 0; k < n; k++) peak = Math.max(peak, Math.abs(b[k])); }
+                    r.append(peak > 300 ? "✓ " : peak > 50 ? "~ " : "✗ ").append(names[i]).append(t(": مستوى ", ": level ")).append(peak).append('\n');
+                    if (peak > bestPeak) { bestPeak = peak; best = srcs[i]; }
+                } catch (Throwable e) {
+                    r.append("✗ ").append(names[i]).append(": ").append(e.getClass().getSimpleName()).append('\n');
+                } finally { try { if (rec != null) { rec.stop(); rec.release(); } } catch (Throwable ignored) { } }
+            }
+            final int fb = best, fp = bestPeak;
+            ui.post(() -> {
+                try { pd.dismiss(); } catch (Throwable ignored) { }
+                if (fb >= 0 && fp > 300) {
+                    prefs.edit().putInt("micSource", fb).apply();
+                    if (dongle != null) dongle.preferredSource = fb;
+                    r.append(t("\nاخترت المصدر الأعلى صوت للمكالمات وجيميناي.", "\nThe loudest source is now used."));
+                } else r.append(t("\nما وصل صوت من أي مصدر. غالباً مايك السيارة مشغول أو محجوز لبلوتوث السيارة.", "\nNo sound from any source."));
+                new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("نتيجة اختبار المايك", "Mic test result")).setMessage(r.toString())
+                        .setPositiveButton(t("تم", "OK"), null).show();
+            });
+        });
     }
 
     private String onOff(boolean b) { return b ? t("شغّال", "On") : t("طافي", "Off"); }
