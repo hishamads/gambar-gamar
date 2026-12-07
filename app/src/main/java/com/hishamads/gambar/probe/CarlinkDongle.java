@@ -310,6 +310,8 @@ public class CarlinkDongle {
     private volatile boolean focus, focusFull;
     private volatile long lastSoundAt;
     private java.util.Timer focusWatch;
+    /** للتشخيص: هل CarPlay ماسك صوت السيارة الحين؟ */
+    public String focusState() { return focus ? (focusFull ? "ماسك (وسائط، مؤقت)" : "ماسك (توجيه، يخفض)") : "متروك"; }
 
     private synchronized void startFocusWatch() {
         if (focusWatch != null) return;
@@ -386,7 +388,7 @@ public class CarlinkDongle {
                 try {
                     android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
                     am.requestAudioFocus(null, android.media.AudioManager.STREAM_MUSIC,
-                            media ? android.media.AudioManager.AUDIOFOCUS_GAIN : android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                            media ? android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT : android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
                 } catch (Throwable ignored) { }
                 startFocusWatch();
             }

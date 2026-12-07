@@ -1143,6 +1143,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if ("radio".equals(old) && !"radio".equals(key) && radio != null) radio.toggle(true);
         if ("carplay".equals(old) && !"carplay".equals(key) && dongle != null && dongle.isRunning()) dongle.mediaCommand(202);
         if (dongle != null) dongle.setTakeFocus(!"bt".equals(key));
+        if ("bt".equals(key)) reviveBt(true);
         if ("bt".equals(old) && !"bt".equals(key)) { if (bt == null) bt = new BtMusic(this); if (bt.playPause(true)) btPaused = true; }
         switch (key) {
             case "carplay": startCarPlayBg(); break;
@@ -1178,6 +1179,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn("⟳", v -> u.scan()));
         } else if ("bt".equals(s)) {
             mediaExtra.addView(extraBtn("📱 " + t("الكل", "All"), v -> btAll()));
+            mediaExtra.addView(extraBtn("🔊 " + t("فحص الصوت", "Audio check"), v -> btAudioCheck()));
             mediaExtra.addView(extraBtn("ⓘ", v -> {
                 if (bt == null) { bt = new BtMusic(this); bt.connect(); }
                 android.widget.ScrollView sv = new android.widget.ScrollView(this);
@@ -1237,6 +1239,87 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 })
                 .setNeutralButton(t("بلوتوث السيارة", "Car Bluetooth"), (d, w) -> openBtApp())
                 .setNegativeButton(t("إغلاق", "Close"), null).show();
+    }
+
+    /**
+     * يرجّع صوت بلوتوث السيارة. السبب: لما تطبيق يمسك صوت السيارة، خدمة البلوتوث تكتم نفسها
+     * وما ترجع إلا إذا طلبت الصوت من جديد. نتركه نحن، نرسل «تشغيل»، ولو لزم نفتح مشغّل
+     * بلوتوث السيارة لحظة (هو اللي يطلب الصوت وينشّط المصدر) ونرجع لقمر قنبر.
+     */
+    private void reviveBt(boolean openApp) {
+        if (dongle != null) dongle.setTakeFocus(false);
+        if (bt == null) { bt = new BtMusic(this); bt.connect(); }
+        bg.post(() -> { try { bt.cmd(19); } catch (Throwable ignored) { } });
+        if (!openApp) return;
+        Intent mi = btMusicIntent();
+        if (mi == null) return;
+        try {
+            startActivity(mi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            ui.postDelayed(() -> {
+                try { bt.cmd(19); } catch (Throwable ignored) { }
+                startActivity(new Intent(this, DashboardActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            }, 1500);
+        } catch (Throwable ignored) { }
+    }
+
+    /** مشغّل موسيقى البلوتوث في نظام السيارة (نشاط فيه music/a2dp في حزم البلوتوث). */
+    private Intent btMusicIntent() {
+        String saved = prefs.getString("btMusicAct", "");
+        if (saved.contains("/")) { String[] p = saved.split("/", 2); return new Intent().setClassName(p[0], p[1]); }
+        try {
+            for (android.content.pm.PackageInfo pi : getPackageManager().getInstalledPackages(PackageManager.GET_ACTIVITIES)) {
+                String pk = pi.packageName.toLowerCase(Locale.ROOT);
+                if (pi.activities == null || !(pk.contains("bluetooth") || pk.contains("btmusic") || pk.contains(".bt") || pk.contains("music") || pk.contains("media"))) continue;
+                for (android.content.pm.ActivityInfo a : pi.activities) {
+                    String n = a.name.toLowerCase(Locale.ROOT);
+                    if (!a.exported) continue;
+                    boolean btPkg = pk.contains("bluetooth") || pk.contains("bt");
+                    if ((btPkg && (n.contains("music") || n.contains("a2dp") || n.contains("media"))) || n.contains("btmusic") || n.contains("bluetoothmusic") || n.contains("a2dp")) {
+                        prefs.edit().putString("btMusicAct", pi.packageName + "/" + a.name).apply();
+                        return new Intent().setClassName(pi.packageName, a.name);
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** فحص صوت البلوتوث: وش اللي ماسك الصوت ووش حالة البلوتوث، مع أزرار الإصلاح. */
+    private void btAudioCheck() {
+        if (bt == null) { bt = new BtMusic(this); bt.connect(); }
+        TextView tv = text("", 14, cText, false);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(22), dp(8), dp(22), dp(8));
+        Runnable fill = () -> {
+            AudioManager am = audio();
+            StringBuilder sb = new StringBuilder();
+            sb.append("CarPlay: ").append(dongle == null ? t("غير متصل", "off") : dongle.focusState()).append('\n');
+            sb.append(t("صوت وسائط شغّال في النظام: ", "Music active: ")).append(am.isMusicActive() ? "✓" : "✗").append('\n');
+            sb.append(t("مستوى الوسائط: ", "Music vol: ")).append(am.getStreamVolume(AudioManager.STREAM_MUSIC)).append('/').append(am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+                    .append(Build.VERSION.SDK_INT >= 23 && am.isStreamMute(AudioManager.STREAM_MUSIC) ? t("  (مكتوم!)", "  (muted!)") : "").append('\n');
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    StringBuilder pl = new StringBuilder();
+                    for (android.media.AudioPlaybackConfiguration pc : am.getActivePlaybackConfigurations())
+                        pl.append(" ").append(pc.getAudioAttributes().getUsage());
+                    sb.append(t("مشغّلات نشطة (نوع): ", "Active players: ")).append(pl.length() == 0 ? "—" : pl.toString()).append('\n');
+                }
+            } catch (Throwable ignored) { }
+            sb.append(t("بلوتوث: ", "BT: ")).append(bt.deviceName()).append('\n');
+            sb.append("A2DP = ").append(bt.get("getA2dpState")).append("   play = ").append(bt.get("getPlayState")).append('\n');
+            Intent mi = btMusicIntent();
+            sb.append(t("مشغّل بلوتوث السيارة: ", "Car BT player: ")).append(mi == null ? "✗" : mi.getComponent().getShortClassName());
+            tv.setText(sb.toString());
+        };
+        fill.run();
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        AlertDialog d = new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("فحص صوت البلوتوث", "Bluetooth audio check")).setView(sv)
+                .setPositiveButton(t("إصلاح الصوت", "Fix audio"), null)
+                .setNeutralButton(t("فتح مشغّل السيارة", "Open car player"), null)
+                .setNegativeButton(t("إغلاق", "Close"), null).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> { reviveBt(false); ui.postDelayed(fill, 800); });
+        d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> { d.dismiss(); reviveBt(true); });
     }
 
     private void openBtApp() {
