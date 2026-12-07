@@ -32,6 +32,18 @@ public final class Updater {
     private static final String ACTION = "com.hishamads.gambar.probe.UPDATE_RESULT";
     private static volatile boolean running;
 
+    /** يرجّع رقم آخر نسخة على GitHub (من التحويلة، بدون حد طلبات)، أو ‎-1. يُستدعى من خيط خلفي. */
+    public static int latestVersion() {
+        try {
+            HttpURLConnection r = open("https://github.com/hishamads/gambar-gamar/releases/latest");
+            r.setInstanceFollowRedirects(false);
+            String loc = r.getHeaderField("Location");
+            r.disconnect();
+            if (loc != null && loc.contains("/tag/")) return Integer.parseInt(loc.substring(loc.lastIndexOf('/') + 1).replaceAll("\\D+", ""));
+        } catch (Throwable ignored) { }
+        return -1;
+    }
+
     public static void start(Context ctx, Listener l) {
         if (running) { l.update("التحديث شغّال…", -1, false); return; }
         running = true;

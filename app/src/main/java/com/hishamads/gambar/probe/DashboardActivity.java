@@ -186,6 +186,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (topBrand != null && paneClose != null) topBrand.setVisibility(paneClose.getVisibility() == View.VISIBLE ? View.VISIBLE : View.INVISIBLE);
         showMedia();
         refreshWeather(false);
+        checkUpdate();
         ui.postDelayed(this::mediaTick, 1000);
     }
 
@@ -561,6 +562,16 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout.LayoutParams tfp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tfp.setMargins(dp(10), 0, 0, 0);
         top.addView(topFull, tfp);
+        // تنبيه تحديث: يظهر لحاله لما تنزل نسخة جديدة على GitHub، وضغطة وحدة تثبّتها.
+        updChip = text("", 17, 0xFF141821, true);
+        updChip.setBackground(round(cAccent, 16));
+        updChip.setPadding(dp(16), dp(8), dp(16), dp(8));
+        updChip.setVisibility(newVer > curVer() ? View.VISIBLE : View.GONE);
+        updChip.setText("⟳  " + t("تحديث ", "Update ") + newVer);
+        updChip.setOnClickListener(x -> updateDialog());
+        LinearLayout.LayoutParams ucp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ucp.setMargins(dp(10), 0, 0, 0);
+        top.addView(updChip, ucp);
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         // شعار صغير في الأعلى يظهر لما يكون فيه تطبيق مفتوح في النافذة (الشعار الكبير يختفي تحته).
@@ -2303,6 +2314,33 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     /** نافذة التحديث داخل قمر قنبر: حالة ونسبة التنزيل، بدون الانتقال لشاشة الفحص. */
+    private TextView updChip;
+    private static int newVer = -1;
+    private long updTry;
+
+    private int curVer() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Throwable e) { return 0; }
+    }
+
+    /** يفحص GitHub بعد التشغيل بـ 15 ثانية، ثم كل 20 دقيقة. */
+    private void checkUpdate() {
+        long now = System.currentTimeMillis();
+        if (updTry == 0) { updTry = now - 20 * 60000L + 15000; return; }
+        if (now - updTry < 20 * 60000L) return;
+        updTry = now;
+        bg.post(() -> {
+            int v = Updater.latestVersion();
+            if (v < 0) return;
+            newVer = v;
+            ui.post(() -> {
+                if (updChip == null) return;
+                boolean has = v > curVer();
+                updChip.setText("⟳  " + t("تحديث ", "Update ") + v);
+                updChip.setVisibility(has ? View.VISIBLE : View.GONE);
+            });
+        });
+    }
+
     private void updateDialog() {
         final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout v = new LinearLayout(this);
