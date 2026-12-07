@@ -156,6 +156,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         super.onResume();
         resumed = true;
         FloatingButtonService.send(this, FloatingButtonService.ACTION_HIDE);
+        updateCallStatus();
         boolean wasDark = dark, wasBoost = dayBoost, wasNight = night;
         pickTheme();
         if (wasDark != dark || wasBoost != dayBoost) build();
@@ -875,6 +876,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         cards.addView(c3, p4);
         showWeather(weather != null ? weather : Weather.cached(this));
 
+        // البطاقة 4: المكالمات — عبر CarPlay أو السيارة، ولكل واحد مزاليجه.
+        LinearLayout c4 = callsCard();
+        LinearLayout.LayoutParams p5 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p5.setMargins(0, dp(12), 0, 0);
+        cards.addView(c4, p5);
+
         // الخريطة/CarPlay قريبة من السائق، والبطاقات في الجهة الثانية.
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, prefs.getFloat("heroWeight", HERO_DEFAULT));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
@@ -978,6 +985,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             dongle.boxMic = "box".equals(prefs.getString("micSrc", "car"));
             dongle.preferredSource = prefs.getInt("micSource", -1);
             dongle.echoSup = prefs.getBoolean("echoSup", true);
+            applyCallPrefs();
             dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);
         });
@@ -1341,6 +1349,158 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private TextView coverText;
 
     private boolean srcIsCp() { return "carplay".equals(src()); }
+
+    // ---------- بطاقة المكالمات ----------
+    private TextView callStatus;
+    private LinearLayout callBody;
+    private TextView[] callChips = new TextView[2];
+    private boolean callOpen;
+
+    private String callRoute() { return prefs.getString("callRoute", "cp"); }
+
+    private LinearLayout callsCard() {
+        LinearLayout c = card(null);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text("📞  " + t("المكالمات", "Calls"), 18, cText, true));
+        callStatus = text("", 14, cSub, false);
+        callStatus.setPadding(dp(10), 0, dp(10), 0);
+        head.addView(callStatus, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView gear = text(callOpen ? "⌃" : "⚙", 22, cAccent, true);
+        gear.setPadding(dp(10), dp(2), dp(4), dp(2));
+        gear.setOnClickListener(v -> { callOpen = !callOpen; gear.setText(callOpen ? "⌃" : "⚙"); fillCallBody(); });
+        head.addView(gear);
+        c.addView(head);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(10), 0, 0);
+        String[][] r = {{"CarPlay", "cp"}, {t("السيارة", "Car"), "car"}};
+        for (int i = 0; i < 2; i++) {
+            final String k = r[i][1];
+            TextView tv = text(r[i][0], 16, cText, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(4), dp(10), dp(4), dp(10));
+            tv.setSingleLine(true);
+            tv.setOnClickListener(v -> { prefs.edit().putString("callRoute", k).apply(); showCallChips(); fillCallBody(); applyCallPrefs(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            row.addView(tv, lp);
+            callChips[i] = tv;
+        }
+        c.addView(row);
+        callBody = new LinearLayout(this);
+        callBody.setOrientation(LinearLayout.VERTICAL);
+        c.addView(callBody);
+        showCallChips();
+        fillCallBody();
+        updateCallStatus();
+        return c;
+    }
+
+    private void showCallChips() {
+        String k = callRoute();
+        for (int i = 0; i < 2; i++) {
+            boolean on = (i == 0) == "cp".equals(k);
+            callChips[i].setBackground(on ? round(cAccent, 14) : outlined(0, cSub & 0x66FFFFFF, 14));
+            callChips[i].setTextColor(on ? 0xFF141821 : cSub);
+        }
+    }
+
+    private void applyCallPrefs() {
+        if (dongle == null) return;
+        dongle.micGainLive = prefs.getFloat("micGain", 2.0f);
+        dongle.echoLevel = prefs.getInt("echoLevel", 80);
+        dongle.echoSup = dongle.echoLevel > 0;
+        dongle.callVol = prefs.getInt("cpCallVol", 100) / 100f;
+        dongle.applyCallVol();
+    }
+
+    private void fillCallBody() {
+        callBody.removeAllViews();
+        boolean cp = "cp".equals(callRoute());
+        if (!callOpen) {
+            TextView h = text(cp ? t("المايك من السيارة عبر قمر قنبر، والصدى يعالجه التطبيق", "Car mic via the app")
+                    : t("أثناء المكالمة اختر اسم السيارة من زر الصوت 🔈 في الآيفون", "During a call, pick the car in the iPhone audio menu"), 13, cSub, false);
+            h.setPadding(0, dp(8), 0, 0);
+            callBody.addView(h);
+            if (!cp) callBody.addView(carCallButtons());
+            return;
+        }
+        if (cp) {
+            int g = Math.round(prefs.getFloat("micGain", 2.0f) * 10);
+            callBody.addView(slider("🎤 " + t("قوة صوتك عند المتصل", "Your voice level"), 5, 40, g, v -> "×" + (v / 10f),
+                    v -> { prefs.edit().putFloat("micGain", v / 10f).apply(); applyCallPrefs(); }));
+            callBody.addView(slider("🔇 " + t("مانع الصدى", "Echo suppression"), 0, 100, prefs.getInt("echoLevel", 80), v -> v == 0 ? t("مطفأ", "Off") : v + "%",
+                    v -> { prefs.edit().putInt("echoLevel", v).apply(); applyCallPrefs(); }));
+            callBody.addView(slider("🔊 " + t("صوت المتصل", "Caller volume"), 20, 100, prefs.getInt("cpCallVol", 100), v -> v + "%",
+                    v -> { prefs.edit().putInt("cpCallVol", v).apply(); applyCallPrefs(); }));
+        } else {
+            AudioManager am = audio();
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL));
+            callBody.addView(slider("🔊 " + t("صوت المتصل", "Caller volume"), 0, max, am.getStreamVolume(AudioManager.STREAM_VOICE_CALL), v -> v + "/" + max,
+                    v -> { try { audio().setStreamVolume(AudioManager.STREAM_VOICE_CALL, v, 0); } catch (Throwable ignored) { } }));
+            TextView n = text("🎤 " + t("قوة مايك السيارة: يتحكم فيها نظام السيارة، أبحث عن إعداده", "Car mic gain: controlled by the car; still searching"), 13, cSub, false);
+            n.setPadding(0, dp(10), 0, 0);
+            callBody.addView(n);
+            callBody.addView(carCallButtons());
+        }
+    }
+
+    private View carCallButtons() {
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(0, dp(10), 0, 0);
+        String[][] b = {{"✆ " + t("رد", "Answer"), "29"}, {"✕ " + t("إنهاء", "Hang up"), "30"}};
+        for (String[] x : b) {
+            TextView tv = text(x[0], 16, cText, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, dp(9), 0, dp(9));
+            tv.setBackground(outlined(0, "29".equals(x[1]) ? 0xFF3DDC84 : 0xFFE5484D, 14));
+            final int code = Integer.parseInt(x[1]);
+            tv.setOnClickListener(v -> bg.post(() -> { if (bt != null) bt.cmd(code); }));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            r.addView(tv, lp);
+        }
+        return r;
+    }
+
+    private View slider(String label, int min, int max, int val, java.util.function.IntFunction<String> fmt, java.util.function.IntConsumer on) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(10), 0, 0);
+        LinearLayout top = new LinearLayout(this);
+        top.addView(text(label, 14, cText, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView vt = text(fmt.apply(val), 14, cAccent, true);
+        top.addView(vt);
+        box.addView(top);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        sb.setMax(max - min);
+        sb.setProgress(Math.max(0, Math.min(max - min, val - min)));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(cAccent));
+        sb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(cSub & 0x55FFFFFF));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean user) { if (!user) return; vt.setText(fmt.apply(p + min)); on.accept(p + min); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        box.addView(sb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        return box;
+    }
+
+    private void updateCallStatus() {
+        if (callStatus == null) return;
+        String s;
+        if ("cp".equals(callRoute())) {
+            s = dongle == null ? t("CarPlay غير متصل", "CarPlay off")
+                    : dongle.inCall() ? "● " + t("مكالمة جارية", "In call") : dongle.micOn() ? "● " + t("المساعد يسمع", "Assistant listening") : t("جاهز", "Ready");
+        } else {
+            String st = null;
+            try { if (bt != null) st = bt.get("getCallState"); } catch (Throwable ignored) { }
+            s = st == null || st.isEmpty() ? t("بلوتوث السيارة", "Car Bluetooth") : t("الحالة: ", "State: ") + st;
+        }
+        callStatus.setText(s);
+    }
 
     private TextView srcChip(String label, String key) {
         TextView tv = text(label, 15, cText, true);
@@ -2015,11 +2175,6 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         boolean akDeny = "deny".equals(prefs.getString("autokitUsb", "allow"));
         v.addView(sRow(dlg, "📦", t("طلب AutoKit", "AutoKit request"), t("وش أسوي لما AutoKit يطلب الدونقل", "What to do when AutoKit asks"),
                 akDeny ? t("رفض", "Deny") : t("موافقة", "Allow"), () -> prefs.edit().putString("autokitUsb", akDeny ? "allow" : "deny").apply()));
-        boolean es = prefs.getBoolean("echoSup", true);
-        v.addView(sRow(dlg, "🔇", t("مانع الصدى في المكالمات", "Call echo suppression"), t("يمنع المتصل يسمع صوته من سماعات السيارة", "Stops the caller hearing their own voice"), onOff(es), () -> {
-            prefs.edit().putBoolean("echoSup", !es).apply();
-            if (dongle != null) dongle.echoSup = !es;
-        }));
         v.addView(sRow(dlg, "📋", t("سجل المايك", "Mic log"), t("وش صار في آخر مكالمة أو أمر لجيميناي", "What happened in the last call or Gemini request"), "", this::micLogDialog));
         float mg = prefs.getFloat("micGain", 2.0f);
         v.addView(sRow(dlg, "🎤", t("حساسية المايك", "Mic gain"), t("لـ Siri والمكالمات", "For Siri and calls"), "×" + (int) mg,

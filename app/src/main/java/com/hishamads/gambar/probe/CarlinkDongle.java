@@ -356,6 +356,7 @@ public class CarlinkDongle {
                     .setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
             t.play();
             tracks.put(key, t);
+            if (micOn) try { t.setVolume(callVol); } catch (Throwable ignored) { }
             if (!focus && takeFocus) {
                 focus = true;
                 try {
@@ -416,6 +417,17 @@ public class CarlinkDongle {
     /** مانع الصدى: يخفض المايك وقت ما الطرف الثاني يتكلم، إلا إذا أنت تتكلم بصوت أعلى من الصدى. */
     public volatile boolean echoSup = true;
     private volatile boolean inCall;
+    public boolean inCall() { return inCall && micOn; }
+    public boolean micOn() { return micOn; }
+    /** من بطاقة المكالمات: قوة المايك (‎-1 = من الإعدادات)، عمق مانع الصدى، وصوت المتصل. */
+    public volatile float micGainLive = -1f;
+    public volatile int echoLevel = 80;
+    public volatile float callVol = 1f;
+
+    public void applyCallVol() {
+        float v = micOn ? callVol : 1f;
+        for (android.media.AudioTrack t : tracks.values()) { try { t.setVolume(v); } catch (Throwable ignored) { } }
+    }
     private final java.util.Set<Integer> seenKeys = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private volatile long farUntil;
     private volatile int farPeak;
@@ -435,6 +447,7 @@ public class CarlinkDongle {
         if (boxMic) { micState = "مايك الدنقل/الجوال"; return; }
         if (micOn) return;
         micOn = true;
+        applyCallVol();
         final int gen = ++micGen;
         micThread = new Thread(() -> {
             android.media.AudioRecord rec = null;
@@ -486,15 +499,16 @@ public class CarlinkDongle {
                     errors = 0;
                     int mp = 0;
                     for (int i = 0; i < r; i++) mp = Math.max(mp, Math.abs(pcm[i]));
+                    if (micGainLive > 0) gain = micGainLive;
                     float g = gain;
-                    if (echoSup) {
+                    if (echoSup && echoLevel > 0) {
                         float target = 1f;
                         if (System.currentTimeMillis() < farUntil) {
                             // نتعلم مستوى الصدى المعتاد وقت كلام الطرف الثاني
                             echoEst = echoFrames == 0 ? mp : echoEst * 0.95f + mp * 0.05f;
                             echoFrames++;
-                            boolean youTalk = echoFrames > 25 && mp > echoEst * 3f && mp > 2500;
-                            if (!youTalk) { target = 0.02f; cutFrames++; }
+                            boolean youTalk = echoFrames > 25 && mp > echoEst * (1.5f + echoLevel * 0.025f) && mp > 2500;
+                            if (!youTalk) { target = (float) Math.pow(10, -echoLevel / 50.0); cutFrames++; }
                         }
                         // تغيير تدريجي حتى ما يطلع تقطيع
                         echoGain += (target - echoGain) * (target < echoGain ? 0.6f : 0.25f);
@@ -528,7 +542,7 @@ public class CarlinkDongle {
         micThread.start();
     }
 
-    private void stopMic() { seenKeys.clear(); echoFrames = 0; cutFrames = 0; if (micOn) mlog("إيقاف المايك، أُرسل " + micPackets); micOn = false; micGen++; }
+    private void stopMic() { seenKeys.clear(); echoFrames = 0; cutFrames = 0; if (micOn) mlog("إيقاف المايك، أُرسل " + micPackets); micOn = false; micGen++; applyCallVol(); }
 
     /**
      * هل CarPlay يمسك صوت السيارة؟ لما يكون المصدر بلوتوث السيارة (جوال ثاني) نتركه،
