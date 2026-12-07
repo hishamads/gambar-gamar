@@ -1054,7 +1054,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void openDesertKing() {
         String p = findDesertKing();
         if (p == null || !launch(p))
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setMessage(t("ما لقيت تطبيق ملك الصحراء مثبتاً في السيارة.", "Desert King app is not installed on the car."))
+            new AlertDialog.Builder(this, R.style.QDialog).setMessage(t("ما لقيت تطبيق ملك الصحراء مثبتاً في السيارة.", "Desert King app is not installed on the car."))
                     .setPositiveButton(t("تم", "OK"), null).show();
     }
 
@@ -1171,7 +1171,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 if (bt == null) { bt = new BtMusic(this); bt.connect(); }
                 android.widget.ScrollView sv = new android.widget.ScrollView(this);
                 TextView tv = new TextView(this);
-                tv.setTextColor(0xFF111111);
+                tv.setTextColor(cText);
                 tv.setTextSize(13);
                 tv.setTextIsSelectable(true);
                 tv.setPadding(dp(20), dp(10), dp(20), dp(10));
@@ -1181,7 +1181,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                         + "\n" + t("— الثوابت —\n", "— Constants —\n") + t("يجمعها…", "Loading…"));
                 bg.post(() -> { String k = bt.constants(); ui.post(() -> tv.setText(tv.getText().toString().replace(t("يجمعها…", "Loading…"), k.isEmpty() ? "—" : k))); });
                 sv.addView(tv);
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                new AlertDialog.Builder(this, R.style.QDialog)
                         .setTitle(t("خدمة البلوتوث", "Bluetooth service")).setView(sv)
                         .setPositiveButton(t("تم", "OK"), null).show();
             }));
@@ -1189,7 +1189,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mediaExtra.addView(extraBtn("FM / AM", v -> { radio().switchBand(); showMedia(); }));
             mediaExtra.addView(extraBtn("🔍 " + t("بحث", "Scan"), v -> { radio().scan(); showMedia(); }));
             mediaExtra.addView(extraBtn("📻 " + t("الراديو", "Radio app"), v -> openRadioApp()));
-            mediaExtra.addView(extraBtn("ⓘ", v -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+            mediaExtra.addView(extraBtn("ⓘ", v -> new AlertDialog.Builder(this, R.style.QDialog)
                     .setTitle(t("خدمة الراديو", "Radio service")).setMessage(radio().methodList() + "\n\n" + radio().where)
                     .setPositiveButton(t("تم", "OK"), null).show()));
         }
@@ -1203,7 +1203,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (ds.isEmpty()) for (android.bluetooth.BluetoothDevice d : btl().paired()) ds.add(new String[]{BtLink.name(d), d.getAddress()});
         String curName = bt.deviceName(), curAddr = bt.connectedAddress();
         if (ds.isEmpty()) {
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, R.style.QDialog)
                     .setTitle(t("الأجهزة", "Devices"))
                     .setMessage(t("ما قدرت أقرأ قائمة الأجهزة من السيارة.\n\n", "Couldn't read the device list.\n\n") + "getDevices = " + bt.get("getDevices"))
                     .setPositiveButton(t("بلوتوث السيارة", "Car Bluetooth"), (d, w) -> openBtApp())
@@ -1213,9 +1213,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         String[] items = new String[ds.size()];
         for (int i = 0; i < ds.size(); i++) {
             boolean on = (!curAddr.isEmpty() && curAddr.equalsIgnoreCase(ds.get(i)[1])) || (!curName.isEmpty() && curName.equals(ds.get(i)[0]));
-            items[i] = (on ? "✓  " : "○  ") + ds.get(i)[0] + (on ? t("   — متصل", "   — connected") : t("   — غير متصل", "   — not connected"));
+            // علامة الاتجاه تخلي السطر يبدأ من اليمين حتى لو اسم الجهاز إنجليزي.
+            items[i] = (en() ? "" : "\u200F") + (on ? "✓  " : "○  ") + "\u2068" + ds.get(i)[0] + "\u2069" + (on ? t("   — متصل", "   — connected") : t("   — غير متصل", "   — not connected"));
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("الأجهزة المربوطة بالسيارة", "Paired devices"))
                 .setItems(items, (d, i) -> {
                     String[] dv = ds.get(i);
@@ -1267,8 +1268,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.setOrientation(LinearLayout.VERTICAL);
         android.widget.EditText q = new android.widget.EditText(this);
         q.setHint(t("ابحث عن أغنية…", "Search…"));
-        q.setTextColor(0xFF111111);
-        q.setHintTextColor(0xFF888888);
+        q.setTextColor(cText);
+        q.setHintTextColor(cSub);
         v.addView(q);
         android.widget.ListView lv = new android.widget.ListView(this);
         List<Integer> shown = new ArrayList<>();
@@ -1276,7 +1277,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
             @Override public View getView(int pos, View cv, ViewGroup parent) {
                 TextView tv = (TextView) super.getView(pos, cv, parent);
-                tv.setTextColor(shown.get(pos) == u.idx ? 0xFFE0861C : 0xFF111111);
+                tv.setTextColor(shown.get(pos) == u.idx ? cAccent : cText);
                 tv.setTextSize(17);
                 return tv;
             }
@@ -1297,7 +1298,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         filter.run();
         lv.setAdapter(ad);
         v.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(560)));
-        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        AlertDialog d = new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("أغاني الفلاش", "USB songs") + " (" + u.tracks.size() + ")").setView(v)
                 .setNegativeButton(t("إغلاق", "Close"), null).create();
         lv.setOnItemClickListener((p, iv, pos, id) -> { u.play(shown.get(pos)); d.dismiss(); });
@@ -1322,7 +1323,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         List<android.bluetooth.BluetoothDevice> ds = l.paired();
         String[] items = new String[ds.size()];
         for (int i = 0; i < ds.size(); i++) items[i] = (l.isConnected(ds.get(i)) ? "✓  " : "      ") + BtLink.name(ds.get(i));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("الأجوال المربوطة بالسيارة", "Paired phones"))
                 .setItems(items, (d, i) -> {
                     android.bluetooth.BluetoothDevice dv = ds.get(i);
@@ -1695,7 +1696,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             else if ("dk".equals(k)) openDesertKing();
             else { String yt = findPkg("youtube"); if (yt != null) launch(yt); }
         });
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(appName(k))
                 .setItems(labels.toArray(new String[0]), (d, i) -> acts.get(i).run())
                 .setNegativeButton(t("إلغاء", "Cancel"), null).show();
@@ -1964,7 +1965,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 art != null && art.background != null ? (cbg ? t("خلفية السيارة", "Car background") : t("النجوم", "Stars")) : t("النجوم", "Stars"),
                 () -> prefs.edit().putBoolean("carBg", !cbg).apply()));
         v.getChildAt(v.getChildCount() - 1).setOnLongClickListener(x -> {
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, R.style.QDialog)
                     .setTitle(t("صور الواجهة", "Launcher art"))
                     .setMessage((art == null ? "—" : t("الخلفية: ", "Background: ") + art.bgName + "\n" + t("التدوير: ", "Rotation: ") + art.framesName + " ×" + art.frames.size() + "\n\n" + art.report))
                     .setPositiveButton(t("تم", "OK"), null).show();
@@ -1979,7 +1980,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     float[] opts = {2.2f, 2.8f, HERO_DEFAULT, 4.2f, 5.5f};
                     String[] names = new String[opts.length];
                     for (int i = 0; i < opts.length; i++) names[i] = t("النافذة ", "Window ") + Math.round(100 * opts[i] / (opts[i] + 1)) + "%" + (opts[i] == HERO_DEFAULT ? t("  (الافتراضي)", "  (default)") : "");
-                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                    new AlertDialog.Builder(this, R.style.QDialog)
                             .setTitle(t("مقاس النافذة", "Window size"))
                             .setItems(names, (d, i) -> { prefs.edit().putFloat("heroWeight", opts[i]).apply(); build(); })
                             .show();
@@ -2146,7 +2147,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             items[i] = resName(RES_W[i]);
             if (RES_W[i] == cur) sel = i;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("دقة CarPlay — الأكبر = أيقونات أصغر", "CarPlay resolution — larger = smaller icons"))
                 .setSingleChoiceItems(items, sel, (d, i) -> {
                     prefs.edit().putInt("cpWidth", RES_W[i]).apply();
@@ -2163,7 +2164,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             items[i] = DPI[i] + (DPI[i] == 160 ? t("  (الافتراضي)", "  (default)") : DPI[i] < 160 ? t("  أصغر", "  smaller") : t("  أكبر", "  larger"));
             if (DPI[i] == cur) sel = i;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("حجم الأيقونات (DPI) — الأقل = أصغر", "Icon density (DPI) — lower = smaller"))
                 .setSingleChoiceItems(items, sel, (d, i) -> {
                     prefs.edit().putInt("cpDpi", DPI[i]).apply();
@@ -2187,27 +2188,27 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.setOrientation(LinearLayout.VERTICAL);
         v.setPadding(dp(20), dp(8), dp(20), dp(8));
         v.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        TextView hint = text(t("اكتب الأرقام اللي تشوفها الحين في العدادات (نفس الترتيب):", "Type the values shown on the cluster now:"), 16, 0xFF333333, false);
+        TextView hint = text(t("اكتب الأرقام اللي تشوفها الحين في العدادات (نفس الترتيب):", "Type the values shown on the cluster now:"), 16, cSub, false);
         v.addView(hint);
         String[] names = {t("أمامي يسار", "FL"), t("أمامي يمين", "FR"), t("خلفي يسار", "RL"), t("خلفي يمين", "RR")};
         String[] defP = prefs.getString("tireInP", "29,30,29,30").split(","), defT = prefs.getString("tireInT", "26,35,21,26").split(",");
         android.widget.EditText[] ep = new android.widget.EditText[4], et = new android.widget.EditText[4];
         LinearLayout head = new LinearLayout(this);
-        head.addView(cell(text("", 14, 0xFF555555, true)));
-        head.addView(cell(text(t("الضغط psi", "psi"), 14, 0xFF555555, true)));
-        head.addView(cell(text(t("الحرارة °م", "°C"), 14, 0xFF555555, true)));
+        head.addView(cell(text("", 14, cSub, true)));
+        head.addView(cell(text(t("الضغط psi", "psi"), 14, cSub, true)));
+        head.addView(cell(text(t("الحرارة °م", "°C"), 14, cSub, true)));
         v.addView(head);
         for (int i = 0; i < 4; i++) {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.addView(cell(text(names[i], 16, 0xFF222222, false)));
+            r.addView(cell(text(names[i], 16, cText, false)));
             ep[i] = num(i < defP.length ? defP[i] : "");
             et[i] = num(i < defT.length ? defT[i] : "");
             r.addView(cell(ep[i]));
             r.addView(cell(et[i]));
             v.addView(r);
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("ربط ضغط الإطارات", "Link tire pressure")).setView(v)
                 .setPositiveButton(t("ابحث", "Search"), (d, w) -> {
                     double[] p = new double[4], tc = new double[4];
@@ -2238,11 +2239,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         e.setTextSize(22);
         e.setGravity(Gravity.CENTER);
         // خانة واضحة: كتابة سوداء على مربع رمادي فاتح بإطار برتقالي.
-        e.setTextColor(0xFF111111);
-        e.setHintTextColor(0xFF999999);
+        e.setTextColor(cText);
+        e.setHintTextColor(cSub);
         e.setHint("—");
         GradientDrawable bgd = new GradientDrawable();
-        bgd.setColor(0xFFF2F3F6);
+        bgd.setColor(cCard2);
         bgd.setCornerRadius(dp(10));
         bgd.setStroke(dp(2), cAccent);
         e.setBackground(bgd);
@@ -2310,13 +2311,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         e.apply();
         car.reloadMaps();
         r.append('\n').append(t("قارن الأرقام اللي طلعت حول السيارة بالعدادات. صوّر هذي الرسالة وأرسلها.", "Compare the values around the car with the cluster."));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, R.style.QDialog)
                 .setTitle(t("نتيجة البحث", "Search result")).setMessage(r.toString())
                 .setPositiveButton(t("تم", "OK"), null).show();
     }
 
     private View setRow(String label, Runnable r, AlertDialog[] dlg) {
-        TextView tv = text(label, 20, 0xFF222222, false);
+        TextView tv = text(label, 20, cText, false);
         tv.setPadding(dp(10), dp(16), dp(10), dp(16));
         tv.setOnClickListener(x -> {
             r.run();

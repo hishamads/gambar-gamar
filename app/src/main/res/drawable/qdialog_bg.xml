@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- خلفية نوافذ قمر قنبر: داكنة بإطار برتقالي وزوايا دائرية -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="16dp">
+    <shape android:shape="rectangle">
+        <solid android:color="#F20B0F1A" />
+        <stroke android:width="2dp" android:color="#F39A2E" />
+        <corners android:radius="24dp" />
+    </shape>
+</inset>

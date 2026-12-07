@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- كل النوافذ المنبثقة بنفس طابع قمر قنبر -->
+    <style name="QDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/qdialog_bg</item>
+        <item name="android:colorBackground">#0B0F1A</item>
+        <item name="android:colorAccent">#F39A2E</item>
+        <item name="android:colorControlNormal">#A9B0BE</item>
+        <item name="android:colorControlActivated">#F39A2E</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#A9B0BE</item>
+        <item name="android:textColorAlertDialogListItem">#FFFFFF</item>
+        <item name="android:textColorHint">#7C8494</item>
+        <item name="android:windowTitleStyle">@style/QDialogTitle</item>
+    </style>
+    <style name="QDialogTitle" parent="@android:style/TextAppearance.DeviceDefault.DialogWindowTitle">
+        <item name="android:textColor">#F39A2E</item>
+        <item name="android:textSize">24sp</item>
+    </style>
+</resources>
