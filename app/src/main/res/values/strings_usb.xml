@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usb_auto_desc">يوافق تلقائياً على نافذة إذن الدونقل (Auto Box) اللي تطلع كل مرة ينشبك، عشان CarPlay يشتغل بدون لمس.</string>
+</resources>

@@ -2004,6 +2004,17 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     if (dongle != null) dongle.setBoxMic(!boxM);
                 }));
         v.addView(sRow(dlg, "🧪", t("اختبار المايك", "Mic test"), t("تكلّم 3 ثواني، ويختار أفضل مصدر تلقائياً", "Speak for 3 seconds; picks the best source"), "", this::micTest));
+        boolean ua = UsbAutoAccept.enabled(this);
+        v.addView(sRow(dlg, "🔌", t("موافقة USB تلقائية", "Auto-accept USB"),
+                ua ? t("مفعّلة · تمت ", "On · handled ") + UsbAutoAccept.handled + "  " + UsbAutoAccept.last
+                   : t("فعّلها مرة وحدة من إمكانية الوصول، وتختفي نافذة Auto Box", "Enable once in Accessibility"),
+                onOff(ua), () -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Throwable e) { Toast.makeText(this, t("ما قدرت أفتح إعدادات إمكانية الوصول", "Can't open Accessibility settings"), Toast.LENGTH_LONG).show(); }
+        }));
+        boolean akDeny = "deny".equals(prefs.getString("autokitUsb", "allow"));
+        v.addView(sRow(dlg, "📦", t("طلب AutoKit", "AutoKit request"), t("وش أسوي لما AutoKit يطلب الدونقل", "What to do when AutoKit asks"),
+                akDeny ? t("رفض", "Deny") : t("موافقة", "Allow"), () -> prefs.edit().putString("autokitUsb", akDeny ? "allow" : "deny").apply()));
         boolean es = prefs.getBoolean("echoSup", true);
         v.addView(sRow(dlg, "🔇", t("مانع الصدى في المكالمات", "Call echo suppression"), t("يمنع المتصل يسمع صوته من سماعات السيارة", "Stops the caller hearing their own voice"), onOff(es), () -> {
             prefs.edit().putBoolean("echoSup", !es).apply();
