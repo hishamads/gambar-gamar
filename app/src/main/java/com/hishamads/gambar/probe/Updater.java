@@ -58,21 +58,39 @@ public final class Updater {
                 return;
             }
             l.update("أبحث عن تحديث…", -1, false);
-            HttpURLConnection h = open(RELEASES);
-            h.setRequestProperty("Accept", "application/vnd.github+json");
-            String body;
-            try (InputStream in = h.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
-                byte[] buf = new byte[8192]; int n;
-                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-                body = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+            // نعرف آخر نسخة من تحويلة github.com (بدون حد طلبات)، ولو فشلت نرجع لـ API.
+            int latest = -1;
+            String apk = null;
+            try {
+                HttpURLConnection r = open("https://github.com/hishamads/gambar-gamar/releases/latest");
+                r.setInstanceFollowRedirects(false);
+                String loc = r.getHeaderField("Location");
+                r.disconnect();
+                if (loc != null && loc.contains("/tag/")) {
+                    String tag = loc.substring(loc.lastIndexOf('/') + 1);
+                    latest = Integer.parseInt(tag.replaceAll("\\D+", ""));
+                    apk = "https://github.com/hishamads/gambar-gamar/releases/download/" + tag + "/gambar-probe.apk";
+                }
+            } catch (Throwable ignored) { }
+            if (latest < 0) {
+                HttpURLConnection h = open(RELEASES);
+                h.setRequestProperty("Accept", "application/vnd.github+json");
+                int code = h.getResponseCode();
+                if (code == 403 || code == 429) throw new Exception("GitHub رفض الطلب مؤقتاً (كثرة طلبات من نفس الشبكة). جرّب بعد ساعة");
+                if (code != 200) throw new Exception("رد GitHub " + code);
+                String body;
+                try (InputStream in = h.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                    body = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+                }
+                JSONObject j = new JSONObject(body);
+                latest = Integer.parseInt(j.getString("tag_name").replaceAll("\\D+", ""));
+                JSONArray as = j.getJSONArray("assets");
+                for (int k = 0; k < as.length(); k++) if (as.getJSONObject(k).getString("name").endsWith(".apk")) { apk = as.getJSONObject(k).getString("browser_download_url"); break; }
             }
-            JSONObject j = new JSONObject(body);
-            int latest = Integer.parseInt(j.getString("tag_name").replaceAll("\\D+", ""));
             int cur = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionCode;
             if (latest <= cur) { l.update("✓ عندك آخر نسخة (" + cur + ")", 100, true); running = false; return; }
-            String apk = null;
-            JSONArray as = j.getJSONArray("assets");
-            for (int k = 0; k < as.length(); k++) if (as.getJSONObject(k).getString("name").endsWith(".apk")) { apk = as.getJSONObject(k).getString("browser_download_url"); break; }
             if (apk == null) { l.update("✗ التحديث ما فيه ملف تطبيق", -1, true); running = false; return; }
 
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
@@ -113,7 +131,7 @@ public final class Updater {
         } catch (Throwable e) {
             running = false;
             String m = e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException || e instanceof java.net.SocketTimeoutException
-                    ? "✗ ما فيه إنترنت. شغّل نقطة الاتصال في الجوال واتصل فيها من شبكة السيارة" : "✗ تعذّر التحديث: " + e.getMessage();
+                    ? "✗ ما فيه إنترنت. شغّل نقطة الاتصال في الجوال واتصل فيها من شبكة السيارة" : "✗ تعذّر التحديث: " + (e instanceof java.io.FileNotFoundException ? "الملف غير موجود على GitHub" : e.getMessage());
             l.update(m, -1, true);
         }
     }
