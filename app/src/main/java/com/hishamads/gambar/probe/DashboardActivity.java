@@ -977,6 +977,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             dongle.night = cpNight();
             dongle.boxMic = "box".equals(prefs.getString("micSrc", "car"));
             dongle.preferredSource = prefs.getInt("micSource", -1);
+            dongle.echoSup = prefs.getBoolean("echoSup", true);
             dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);
         });
@@ -2003,6 +2004,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     if (dongle != null) dongle.setBoxMic(!boxM);
                 }));
         v.addView(sRow(dlg, "🧪", t("اختبار المايك", "Mic test"), t("تكلّم 3 ثواني، ويختار أفضل مصدر تلقائياً", "Speak for 3 seconds; picks the best source"), "", this::micTest));
+        boolean es = prefs.getBoolean("echoSup", true);
+        v.addView(sRow(dlg, "🔇", t("مانع الصدى في المكالمات", "Call echo suppression"), t("يمنع المتصل يسمع صوته من سماعات السيارة", "Stops the caller hearing their own voice"), onOff(es), () -> {
+            prefs.edit().putBoolean("echoSup", !es).apply();
+            if (dongle != null) dongle.echoSup = !es;
+        }));
         v.addView(sRow(dlg, "📋", t("سجل المايك", "Mic log"), t("وش صار في آخر مكالمة أو أمر لجيميناي", "What happened in the last call or Gemini request"), "", this::micLogDialog));
         float mg = prefs.getFloat("micGain", 2.0f);
         v.addView(sRow(dlg, "🎤", t("حساسية المايك", "Mic gain"), t("لـ Siri والمكالمات", "For Siri and calls"), "×" + (int) mg,
