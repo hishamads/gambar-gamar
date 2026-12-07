@@ -136,7 +136,7 @@ public class CarlinkDongle {
         send(T_BOX, box.getBytes(StandardCharsets.US_ASCII));
         command(1000);   // wifiEnable
         command(25);     // wifi 5G
-        command(7);      // mic من السيارة
+        command(boxMic ? 15 : 7); // مصدر المايك: 7 مايك السيارة (نسجّله نحن)، 15 مايك الدنقل/الجوال
         command(23);     // الصوت يجي من الدنقل ونشغّله نحن (البلوتوث المباشر ما يوصل مع CarPlay اللاسلكي)
         new Thread(() -> { sleep(1000); command(1002); }, "carlink-wifi").start(); // wifiConnect
     }
@@ -388,7 +388,19 @@ public class CarlinkDongle {
      * يشغّل المايك. كل تشغيل له رقم: لو انطفى وانشغل بسرعة (بداية مكالمة بعد إعداد الإدخال)
      * الخيط القديم يطلع لحاله وما يطفي الجديد. ولو المايك مشغول نجرّب مصدر ثاني.
      */
+    /** true = مايك الدنقل/الجوال (ما نسجّل من السيارة)، false = مايك السيارة. */
+    public volatile boolean boxMic;
+
+    /** يغيّر مصدر المايك وهو شغّال. */
+    public void setBoxMic(boolean box) {
+        boxMic = box;
+        if (box) stopMic();
+        if (running) touchExec.execute(() -> command(box ? 15 : 7));
+        micState = box ? "مايك الدنقل/الجوال" : "مايك السيارة";
+    }
+
     private void startMic() {
+        if (boxMic) { micState = "مايك الدنقل/الجوال"; return; }
         if (micOn) return;
         micOn = true;
         final int gen = ++micGen;

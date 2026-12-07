@@ -975,6 +975,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 }
             });
             dongle.night = cpNight();
+            dongle.boxMic = "box".equals(prefs.getString("micSrc", "car"));
             dongle.takeFocus = !"bt".equals(src());
             dongle.start(st != null ? surfaceFor(st) : null);
         });
@@ -1992,6 +1993,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 onOff(auto), () -> prefs.edit().putBoolean("autoCarplay", !auto).apply()));
         v.addView(sRow(dlg, "▦", t("الدقة", "Resolution"), t("الأكبر = أيقونات أصغر", "Larger = smaller icons"), resName(prefs.getInt("cpWidth", 0)) + "  ▾", this::pickRes));
         v.addView(sRow(dlg, "◎", t("حجم الأيقونات (DPI)", "Icon density (DPI)"), t("الأقل = أصغر", "Lower = smaller"), prefs.getInt("cpDpi", 160) + "  ▾", this::pickDpi));
+        boolean boxM = "box".equals(prefs.getString("micSrc", "car"));
+        v.addView(sRow(dlg, "🎙", t("مصدر المايك", "Microphone source"),
+                t("للمكالمات وسيري وجيميناي. إذا ما سمعوك جرّب الثاني", "For calls, Siri and Gemini. If they can't hear you, try the other"),
+                boxM ? t("الدنقل / الجوال", "Dongle / phone") : t("مايك السيارة", "Car mic"), () -> {
+                    prefs.edit().putString("micSrc", boxM ? "car" : "box").apply();
+                    if (dongle != null) dongle.setBoxMic(!boxM);
+                }));
         float mg = prefs.getFloat("micGain", 2.0f);
         v.addView(sRow(dlg, "🎤", t("حساسية المايك", "Mic gain"), t("لـ Siri والمكالمات", "For Siri and calls"), "×" + (int) mg,
                 () -> prefs.edit().putFloat("micGain", mg >= 4f ? 1f : mg + 1f).apply()));
