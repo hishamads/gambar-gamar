@@ -743,15 +743,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         LinearLayout c2 = card(null);
         LinearLayout srcRow = new LinearLayout(this);
         srcRow.setPadding(0, 0, 0, dp(12));
-        String[][] srcs = {{"CarPlay", "carplay"}, {t("بلوتوث", "Bluetooth"), "bt"}, {t("راديو", "Radio"), "radio"}, {"USB", "usb"}};
-        // المصادر في صفين: CarPlay وبلوتوث، ثم راديو وUSB.
-        srcRow.setOrientation(LinearLayout.VERTICAL);
-        for (int r2 = 0; r2 < 2; r2++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setPadding(0, r2 == 0 ? 0 : dp(6), 0, 0);
-            for (int i = r2 * 2; i < r2 * 2 + 2; i++) { srcChips[i] = srcChip(srcs[i][0], srcs[i][1]); row.addView(srcChips[i]); }
-            srcRow.addView(row);
-        }
+        // زرّين: الأول المصدر الحالي، والثاني يفتح نافذة اختيار نوع الوسائط.
+        curSrcChip = srcChip("", null);
+        curSrcChip.setOnClickListener(v -> pickSource());
+        TextView pick = srcChip("▾  " + t("اختر الوسائط", "Choose media"), null);
+        pick.setOnClickListener(v -> pickSource());
+        pick.setBackground(outlined(0, cAccent, 14));
+        pick.setTextColor(cAccent);
+        srcRow.addView(curSrcChip);
+        srcRow.addView(pick);
         c2.addView(srcRow);
         mediaSrc = text("", 13, cSub, false);
         LinearLayout now = new LinearLayout(this);
@@ -1606,6 +1606,29 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         callStatus.setText(s);
     }
 
+    private TextView curSrcChip;
+
+    private String srcLabel(String k) {
+        switch (k) {
+            case "bt": return "🎧  " + t("بلوتوث", "Bluetooth");
+            case "radio": return "📻  " + t("راديو", "Radio");
+            case "usb": return "💾  USB";
+            default: return "▶  CarPlay";
+        }
+    }
+
+    /** نافذة اختيار نوع الوسائط. */
+    private void pickSource() {
+        final String[] keys = {"carplay", "bt", "radio", "usb"};
+        String sk = src();
+        String[] items = new String[keys.length];
+        int sel = 0;
+        for (int i = 0; i < keys.length; i++) { items[i] = srcLabel(keys[i]); if (keys[i].equals(sk)) sel = i; }
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("نوع الوسائط", "Media source"))
+                .setSingleChoiceItems(items, sel, (d, w) -> { d.dismiss(); if (!keys[w].equals(src())) selectSource(keys[w]); })
+                .setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
     private TextView srcChip(String label, String key) {
         TextView tv = text(label, 15, cText, true);
         tv.setGravity(Gravity.CENTER);
@@ -1613,7 +1636,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         tv.setTextSize(16);
         tv.setPadding(dp(4), dp(10), dp(4), dp(10));
         tv.setSingleLine(true);
-        tv.setOnClickListener(v -> selectSource(key));
+        if (key != null) tv.setOnClickListener(v -> selectSource(key));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(dp(2), 0, dp(2), 0);
         tv.setLayoutParams(lp);
@@ -1734,11 +1757,11 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void showMedia() {
         if (mediaTitle == null) return;
         String sk = src();
-        String[] keys = {"carplay", "bt", "radio", "usb"};
-        for (int i = 0; i < 4; i++) {
-            boolean on = keys[i].equals(sk);
-            srcChips[i].setBackground(on ? round(cAccent, 14) : outlined(0, cSub & 0x66FFFFFF, 14));
-            srcChips[i].setTextColor(on ? 0xFF141821 : cSub);
+        if (curSrcChip != null) {
+            String lbl = srcLabel(sk);
+            if (!lbl.contentEquals(curSrcChip.getText())) curSrcChip.setText(lbl);
+            curSrcChip.setBackground(round(cAccent, 14));
+            curSrcChip.setTextColor(0xFF141821);
         }
         String ek = sk + ("usb".equals(sk) && usbP != null ? ":" + usbP.shuffle + usbP.repeat : "");
         if (!ek.equals(lastExtra)) { buildExtra(sk); lastExtra = ek; }
