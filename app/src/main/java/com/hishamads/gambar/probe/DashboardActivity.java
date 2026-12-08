@@ -1607,6 +1607,45 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private TextView curSrcChip;
+    private long btNameAt;
+    private String btNameCache = "";
+
+    /**
+     * اسم الجوال المتصل ببلوتوث السيارة. نجرب كل المصادر بالترتيب: بروفايلات أندرويد، خدمة السيارة،
+     * قائمة أجهزة السيارة، ثم الأجهزة المقترنة اللي متصلة فعلاً. ونحفظ آخر اسم.
+     */
+    private String btName() {
+        long now = System.currentTimeMillis();
+        if (now - btNameAt < 3000) return btNameCache;
+        btNameAt = now;
+        String n = "";
+        try { n = btl().currentName(); } catch (Throwable ignored) { }
+        if (n.isEmpty() && bt != null) try { n = bt.deviceName(); } catch (Throwable ignored) { }
+        if (n.isEmpty() && bt != null) {
+            try {
+                String addr = bt.connectedAddress();
+                for (String[] d : bt.zhDevices()) if (!addr.isEmpty() && addr.equalsIgnoreCase(d[1])) { n = d[0]; break; }
+            } catch (Throwable ignored) { }
+        }
+        if (n.isEmpty()) {
+            try {
+                android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                if (ad != null) for (android.bluetooth.BluetoothDevice d : ad.getBondedDevices()) {
+                    Object c = d.getClass().getMethod("isConnected").invoke(d);
+                    if (Boolean.TRUE.equals(c)) { n = d.getName() != null ? d.getName() : d.getAddress(); break; }
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (n.isEmpty() && bt != null) {
+            // الخدمة تقول متصل لكن ما عطت اسم: نعرض آخر اسم معروف
+            String st = bt.get("getConnectState").toLowerCase(Locale.ROOT), a2 = bt.get("getA2dpState").toLowerCase(Locale.ROOT);
+            boolean on = st.contains("connected") && !st.contains("disconnected") || st.trim().equals("2") || a2.contains("connected") && !a2.contains("disconnected") || a2.trim().equals("2");
+            if (on) n = prefs.getString("lastBtName", t("جوال متصل", "Phone connected"));
+        }
+        if (!n.isEmpty() && !n.equals(prefs.getString("lastBtName", ""))) prefs.edit().putString("lastBtName", n).apply();
+        btNameCache = n;
+        return n;
+    }
 
     private String srcLabel(String k) {
         switch (k) {
@@ -1759,6 +1798,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         String sk = src();
         if (curSrcChip != null) {
             String lbl = srcLabel(sk);
+            if ("bt".equals(sk)) { String bn = btName(); if (!bn.isEmpty()) lbl = "🎧  " + bn; }
             if (!lbl.contentEquals(curSrcChip.getText())) curSrcChip.setText(lbl);
             curSrcChip.setBackground(round(cAccent, 14));
             curSrcChip.setTextColor(0xFF141821);
@@ -1782,8 +1822,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         boolean cp = sel && dongle != null && dongle.isRunning();
         boolean has = cp && !songName.isEmpty();
         if (!sel && bt == null) { bt = new BtMusic(this); bt.connect(); }
-        String btDev = !sel ? btl().currentName() : "";
-        if (!sel && btDev.isEmpty() && bt != null) btDev = bt.deviceName();
+        String btDev = !sel ? btName() : "";
         mediaTitle.setText(has ? songName : !sel ? (btDev.isEmpty() ? t("لا يوجد اتصال", "Not connected") : "📱 " + btDev)
                 : cp ? t("لا يوجد تشغيل", "Nothing playing") : t("CarPlay غير متصل — اضغط ⏯", "CarPlay not connected — press ⏯"));
         mediaArtist.setText(has ? songArtist : !sel && !btDev.isEmpty() ? (btPaused ? "⏸ " : "▶ ") + t("بلوتوث السيارة", "Car Bluetooth") : "");
