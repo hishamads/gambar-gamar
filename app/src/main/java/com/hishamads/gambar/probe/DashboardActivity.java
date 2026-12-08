@@ -884,7 +884,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         c3.setOnClickListener(v -> refreshWeather(true));
         LinearLayout.LayoutParams p4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p4.setMargins(0, dp(12), 0, 0);
-        cards.addView(c3, p4);
+        // الطقس انشال من تحت الوسائط بطلب المستخدم (الكود باقي لو احتجناه).
         showWeather(weather != null ? weather : Weather.cached(this));
 
         // البطاقة 4: المكالمات — عبر CarPlay أو السيارة، ولكل واحد مزاليجه.
@@ -1512,7 +1512,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void applyCallPrefs() {
         if (dongle == null) return;
         dongle.micGainLive = prefs.getFloat("micGain", 2.0f);
-        dongle.echoLevel = prefs.getInt("echoLevel", 80);
+        dongle.echoLevel = prefs.getInt("echoLevel", 50);
         dongle.echoSup = dongle.echoLevel > 0;
         dongle.callVol = prefs.getInt("cpCallVol", 100) / 100f;
         dongle.applyCallVol();
@@ -1533,7 +1533,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             int g = Math.round(prefs.getFloat("micGain", 2.0f) * 10);
             callBody.addView(slider("🎤 " + t("قوة صوتك عند المتصل", "Your voice level"), 5, 40, g, v -> "×" + (v / 10f),
                     v -> { prefs.edit().putFloat("micGain", v / 10f).apply(); applyCallPrefs(); }));
-            callBody.addView(slider("🔇 " + t("مانع الصدى", "Echo suppression"), 0, 100, prefs.getInt("echoLevel", 80), v -> v == 0 ? t("مطفأ", "Off") : v + "%",
+            callBody.addView(slider("🔇 " + t("كتم بقايا الصدى", "Residual echo"), 0, 100, prefs.getInt("echoLevel", 50), v -> v == 0 ? t("مطفأ", "Off") : v + "%",
                     v -> { prefs.edit().putInt("echoLevel", v).apply(); applyCallPrefs(); }));
             callBody.addView(slider("🔊 " + t("صوت المتصل", "Caller volume"), 20, 100, prefs.getInt("cpCallVol", 100), v -> v + "%",
                     v -> { prefs.edit().putInt("cpCallVol", v).apply(); applyCallPrefs(); }));

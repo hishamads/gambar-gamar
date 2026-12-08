@@ -373,6 +373,7 @@ public class CarlinkDongle {
                     .setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
             t.play();
             tracks.put(key, t);
+            written.put(key, new long[1]);
             if (micOn) try { t.setVolume(callVol); } catch (Throwable ignored) { }
         }
         // نمسك صوت السيارة بس وقت ما CarPlay يطلع صوت فعلي، ونتركه بعد 3 ثواني سكوت
@@ -402,7 +403,19 @@ public class CarlinkDongle {
             if (p > 300) { farUntil = System.currentTimeMillis() + 700; farPeak = Math.max(p, (int) (farPeak * 0.9f)); }
         }
         // كتابة بدون انتظار، حتى ما يتأخر استقبال الصورة واللمس
-        t.write(d, 12, n & ~1, android.media.AudioTrack.WRITE_NON_BLOCKING);
+        int chN = DECODE[decode][1];
+        long[] cnt = written.get(key);
+        if (cnt == null) { cnt = new long[1]; written.put(key, cnt); }
+        long before = cnt[0];
+        int wr = t.write(d, 12, n & ~1, android.media.AudioTrack.WRITE_NON_BLOCKING);
+        if (wr > 0) {
+            cnt[0] += wr / (2 * chN);
+            Aec a = aec;
+            if (micOn && a != null) {
+                if (aecKey != key && (aecKey < 0 || sp > 150)) { if (aecKey >= 0) a.reset(); aecKey = key; mlog("مرجع إلغاء الصدى: نوع " + audioType); }
+                if (aecKey == key) a.pushFar(d, 12, wr, chN, DECODE[decode][0], before);
+            }
+        }
     }
 
     // ---------- المايك (سيري والمكالمات) ----------
@@ -445,6 +458,9 @@ public class CarlinkDongle {
     /** مانع الصدى: يخفض المايك وقت ما الطرف الثاني يتكلم، إلا إذا أنت تتكلم بصوت أعلى من الصدى. */
     public volatile boolean echoSup = true;
     private volatile boolean inCall;
+    private volatile Aec aec;
+    private volatile int aecKey = -1;
+    private final java.util.Map<Integer, long[]> written = new java.util.concurrent.ConcurrentHashMap<>();
     public boolean inCall() { return inCall && micOn; }
     public boolean micOn() { return micOn; }
     /** من بطاقة المكالمات: قوة المايك (‎-1 = من الإعدادات)، عمق مانع الصدى، وصوت المتصل. */
@@ -520,6 +536,9 @@ public class CarlinkDongle {
                 if (rec == null) { mlog("✗ ما قدر يفتح المايك (مشغول أو مرفوض)"); micState = "✗ المايك مشغول من تطبيق ثاني"; ui.status("المايك مشغول من تطبيق ثاني"); return; }
                 float gain = ctx.getSharedPreferences("gambar", Context.MODE_PRIVATE).getFloat("micGain", 2.0f);
                 short[] pcm = new short[rate / 25]; // 40 ms
+                float[] outF = new float[pcm.length];
+                aec = new Aec(rate);
+                aecKey = -1;
                 int errors = 0;
                 while (micOn && running && gen == micGen) {
                     int r = rec.read(pcm, 0, pcm.length);
@@ -529,23 +548,18 @@ public class CarlinkDongle {
                     for (int i = 0; i < r; i++) mp = Math.max(mp, Math.abs(pcm[i]));
                     if (micGainLive > 0) gain = micGainLive;
                     float g = gain;
-                    if (echoSup && echoLevel > 0) {
-                        float target = 1f;
-                        if (System.currentTimeMillis() < farUntil) {
-                            // نتعلم مستوى الصدى المعتاد وقت كلام الطرف الثاني
-                            echoEst = echoFrames == 0 ? mp : echoEst * 0.95f + mp * 0.05f;
-                            echoFrames++;
-                            boolean youTalk = echoFrames > 25 && mp > echoEst * (1.5f + echoLevel * 0.025f) && mp > 2500;
-                            if (!youTalk) { target = (float) Math.pow(10, -echoLevel / 50.0); cutFrames++; }
-                        }
-                        // تغيير تدريجي حتى ما يطلع تقطيع
-                        echoGain += (target - echoGain) * (target < echoGain ? 0.6f : 0.25f);
-                        g = gain * echoGain;
-                    } else { echoGain = 1f; }
+                    Aec ae = aec;
+                    android.media.AudioTrack rt = aecKey >= 0 ? tracks.get(aecKey) : null;
+                    if (echoSup && ae != null && rt != null) {
+                        long played = rt.getPlaybackHeadPosition() & 0xffffffffL;
+                        ae.process(pcm, r, outF, played, echoLevel);
+                        echoFrames++;
+                        if (ae.doubleTalk) cutFrames++;
+                    } else for (int i = 0; i < r; i++) outF[i] = pcm[i];
                     ByteBuffer b = le(12 + r * 2 * chOut);
                     b.putInt(dec).putFloat(0f).putInt(3);
                     for (int i = 0; i < r; i++) {
-                        short v = (short) Math.max(-32768, Math.min(32767, Math.round(pcm[i] * g)));
+                        short v = (short) Math.max(-32768, Math.min(32767, Math.round(outF[i] * g)));
                         b.putShort(v);
                         if (chOut == 2) b.putShort(v);
                     }
@@ -555,7 +569,7 @@ public class CarlinkDongle {
                     if (System.currentTimeMillis() - lastPeakLog > 2000) {
                         lastPeakLog = System.currentTimeMillis();
                         mlog("مستوى الصوت " + peak + (peak < 50 ? "  ← صمت!" : "") + "   أُرسل " + micPackets + (micFails > 0 ? "  فشل " + micFails : "")
-                                + (echoFrames > 0 ? "   صدى≈" + (int) echoEst + " خُفض " + cutFrames : ""));
+                                + (aec != null && aecKey >= 0 ? "   تأخير " + aec.delayMs + "ms  إلغاء " + Math.round(aec.erleDb) + "dB  كلام مشترك " + cutFrames : ""));
                         peak = 0;
                     }
                 }
