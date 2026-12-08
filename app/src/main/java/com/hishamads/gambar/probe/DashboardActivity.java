@@ -165,6 +165,15 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (wasNight != night && dongle != null) dongle.setNight(cpNight());
     }
 
+    @Override protected void onStop() {
+        super.onStop();
+        // فتحنا برنامج في النافذة لكن النظام فتحه بملء الشاشة (قمر قنبر اختفى بالكامل)
+        if (winPkg != null && System.currentTimeMillis() - winLaunchAt < 3000) {
+            prefs.edit().putInt("freeformFail", prefs.getInt("freeformFail", 0) + 1).apply();
+            winPkg = null;
+        }
+    }
+
     @Override protected void onPause() {
         super.onPause();
         resumed = false;
@@ -473,7 +482,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     android.graphics.drawable.Drawable ic = null;
                     try { ic = getPackageManager().getApplicationIcon(pkg); } catch (Throwable ignored) { }
                     if (ic == null && getPackageManager().getLaunchIntentForPackage(pkg) == null) continue; // انحذف من النظام
-                    b = railButton("", railLabel(id), v -> { if (!launch(pkg)) Toast.makeText(this, t("ما قدرت أفتح البرنامج", "Can't open app"), Toast.LENGTH_SHORT).show(); });
+                    b = railButton("", railLabel(id), v -> launchInWindow(pkg));
                     if (ic != null) {
                         android.widget.ImageView iv = new android.widget.ImageView(this);
                         iv.setImageDrawable(ic);
@@ -493,6 +502,40 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         // آخر زر بدون مسافة تحته، عشان ينتهي مع حد النافذة.
         View lastBtn = railBtns.getChildAt(railBtns.getChildCount() - 1);
         ((LinearLayout.LayoutParams) lastBtn.getLayoutParams()).bottomMargin = 0;
+    }
+
+    private String winPkg;
+    private long winLaunchAt;
+
+    /**
+     * يفتح البرنامج داخل حدود النافذة الكبيرة كنافذة عائمة (freeform). أندرويد ما يسمح نضمّن برنامج ثاني
+     * داخل تطبيقنا، فنطلب من النظام يفتحه بنفس مكان ومقاس النافذة. لو الشاشة ما تدعم النوافذ العائمة يفتح بملء الشاشة.
+     */
+    private void launchInWindow(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) { Toast.makeText(this, t("ما قدرت أفتح البرنامج", "Can't open app"), Toast.LENGTH_SHORT).show(); return; }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (prefs.getInt("freeformFail", 0) >= 3 && !prefs.getBoolean("freeformTip", false)) {
+            prefs.edit().putBoolean("freeformTip", true).apply();
+            new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("فتح البرامج في النافذة", "Apps in the window"))
+                    .setMessage(t("شاشة السيارة فتحت البرنامج بملء الشاشة لأن «النوافذ العائمة» مقفلة فيها.\n\nلو تقدر تدخل «خيارات المطوّر» في إعدادات الشاشة، فعّل:\n• Enable freeform windows\n• Force activities to be resizable\nوأعد تشغيل الشاشة، وبعدها البرامج تفتح داخل النافذة.",
+                            "The head unit opened the app full screen because freeform windows are disabled. Enable 'freeform windows' and 'force resizable' in Developer options, then reboot."))
+                    .setPositiveButton(t("فهمت", "OK"), null).show();
+        }
+        try {
+            int[] a = new int[2];
+            heroView.getLocationOnScreen(a);
+            android.graphics.Rect r = new android.graphics.Rect(a[0], a[1], a[0] + heroView.getWidth(), a[1] + heroView.getHeight());
+            android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+            o.setLaunchBounds(r);
+            try { android.app.ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(o, 5); } catch (Throwable ignored) { }
+            winPkg = pkg;
+            winLaunchAt = System.currentTimeMillis();
+            startActivity(i, o.toBundle());
+        } catch (Throwable e) {
+            winPkg = null;
+            launch(pkg);
+        }
     }
 
     /** ضغطة طويلة على زر في القائمة: خيارات النافذة (للأساسية)، تحريك، إزالة، تخصيص. */
