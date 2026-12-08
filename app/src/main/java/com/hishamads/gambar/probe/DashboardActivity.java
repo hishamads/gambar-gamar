@@ -431,6 +431,151 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (railBtns.getPaddingTop() != top || railBtns.getPaddingBottom() != bottom) railBtns.setPadding(0, top, 0, bottom);
     }
 
+    // ---------- القائمة الجانبية القابلة للتخصيص ----------
+    private static final String RAIL_DEFAULT = "cp,dk,yt,nav";
+
+    private java.util.List<String> railItems() {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (String x : prefs.getString("railItems", RAIL_DEFAULT).split(",")) if (!x.trim().isEmpty()) l.add(x.trim());
+        return l;
+    }
+
+    private void saveRail(java.util.List<String> l) {
+        prefs.edit().putString("railItems", android.text.TextUtils.join(",", l)).apply();
+        fillRail();
+    }
+
+    private String railLabel(String id) {
+        switch (id) {
+            case "cp": return "CarPlay";
+            case "dk": return t("ملك الصحراء", "Desert King");
+            case "yt": return "YouTube";
+            case "nav": return t("ملاحة السيارة", "Car nav");
+        }
+        String pkg = id.startsWith("app:") ? id.substring(4) : id;
+        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
+        catch (Throwable e) { return pkg; }
+    }
+
+    /** يبني أزرار القائمة: العناصر المختارة بالترتيب، ثم الإعدادات والإغلاق ثابتين تحت. */
+    private void fillRail() {
+        if (railBtns == null) return;
+        railBtns.removeAllViews();
+        for (String id : railItems()) {
+            View b;
+            switch (id) {
+                case "cp": b = railButton("▶", "CarPlay", v -> showCarPlayPane()); break;
+                case "dk": b = railButton("🧭", railLabel(id), v -> showDesertPane()); break;
+                case "yt": b = railButton("▶︎", "YouTube", v -> showYouTubePane()); break;
+                case "nav": b = railButton("🗺", railLabel(id), v -> launch(CAR_NAV)); break;
+                default: {
+                    String pkg = id.substring(4);
+                    android.graphics.drawable.Drawable ic = null;
+                    try { ic = getPackageManager().getApplicationIcon(pkg); } catch (Throwable ignored) { }
+                    if (ic == null && getPackageManager().getLaunchIntentForPackage(pkg) == null) continue; // انحذف من النظام
+                    b = railButton("", railLabel(id), v -> { if (!launch(pkg)) Toast.makeText(this, t("ما قدرت أفتح البرنامج", "Can't open app"), Toast.LENGTH_SHORT).show(); });
+                    if (ic != null) {
+                        android.widget.ImageView iv = new android.widget.ImageView(this);
+                        iv.setImageDrawable(ic);
+                        ((LinearLayout) b).removeViewAt(0);
+                        ((LinearLayout) b).addView(iv, 0, new LinearLayout.LayoutParams(dp(34), dp(34)));
+                    }
+                }
+            }
+            final String fid = id;
+            b.setOnLongClickListener(v -> { railItemMenu(fid); return true; });
+            railBtns.addView(b);
+        }
+        View set = railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings());
+        set.setOnLongClickListener(v -> { customizeRail(); return true; });
+        railBtns.addView(set);
+        railBtns.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
+        // آخر زر بدون مسافة تحته، عشان ينتهي مع حد النافذة.
+        View lastBtn = railBtns.getChildAt(railBtns.getChildCount() - 1);
+        ((LinearLayout.LayoutParams) lastBtn.getLayoutParams()).bottomMargin = 0;
+    }
+
+    /** ضغطة طويلة على زر في القائمة: خيارات النافذة (للأساسية)، تحريك، إزالة، تخصيص. */
+    private void railItemMenu(String id) {
+        java.util.List<String> opts = new java.util.ArrayList<>();
+        java.util.List<Runnable> acts = new java.util.ArrayList<>();
+        String pane = "cp".equals(id) ? "carplay" : "dk".equals(id) ? "dk" : "yt".equals(id) ? "yt" : null;
+        if (pane != null) { opts.add("⧉  " + t("خيارات النافذة", "Window options")); acts.add(() -> openChooser(pane)); }
+        java.util.List<String> l = railItems();
+        int i = l.indexOf(id);
+        if (i > 0) { opts.add("▲  " + t("لفوق", "Move up")); acts.add(() -> { l.remove(i); l.add(i - 1, id); saveRail(l); }); }
+        if (i >= 0 && i < l.size() - 1) { opts.add("▼  " + t("لتحت", "Move down")); acts.add(() -> { l.remove(i); l.add(i + 1, id); saveRail(l); }); }
+        opts.add("✕  " + t("إزالة من القائمة", "Remove")); acts.add(() -> { l.remove(id); saveRail(l); });
+        opts.add("＋  " + t("إضافة برنامج", "Add app")); acts.add(this::pickRailApp);
+        opts.add("✎  " + t("تخصيص القائمة", "Customize")); acts.add(this::customizeRail);
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(railLabel(id))
+                .setItems(opts.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+    }
+
+    /** نافذة التخصيص: الترتيب الحالي مع تحريك وإزالة، وإضافة برنامج، والرجوع للافتراضي. */
+    private void customizeRail() {
+        java.util.List<String> l = railItems();
+        String[] items = new String[l.size()];
+        for (int i = 0; i < l.size(); i++) items[i] = (i + 1) + ".  " + railLabel(l.get(i));
+        AlertDialog d = new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("القائمة الجانبية — اضغط عنصر لتحريكه أو إزالته", "Side menu — tap an item"))
+                .setItems(items, (dd, w) -> railItemMenu(l.get(w)))
+                .setPositiveButton("＋  " + t("إضافة برنامج", "Add app"), (dd, w) -> pickRailApp())
+                .setNeutralButton(t("الافتراضي", "Default"), (dd, w) -> { prefs.edit().remove("railItems").apply(); fillRail(); })
+                .setNegativeButton(t("تم", "Done"), null).create();
+        d.show();
+    }
+
+    /** قائمة كل البرامج المثبتة على النظام (اللي لها أيقونة تشغيل) لإضافتها للقائمة. */
+    private void pickRailApp() {
+        PackageManager pm = getPackageManager();
+        Intent mi = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        java.util.List<android.content.pm.ResolveInfo> ris = pm.queryIntentActivities(mi, 0);
+        java.util.TreeMap<String, String> apps = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        java.util.List<String> cur = railItems();
+        for (android.content.pm.ResolveInfo ri : ris) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || cur.contains("app:" + pkg)) continue;
+            apps.put(ri.loadLabel(pm).toString() + "\u0000" + pkg, pkg);
+        }
+        // الأساسية اللي انشالت ترجع تنضاف من هنا بعد
+        String[] basics = {"cp", "dk", "yt", "nav"};
+        java.util.List<String> labels = new java.util.ArrayList<>(), ids = new java.util.ArrayList<>();
+        java.util.List<android.graphics.drawable.Drawable> icons = new java.util.ArrayList<>();
+        for (String b : basics) if (!cur.contains(b)) { labels.add("★ " + railLabel(b)); ids.add(b); icons.add(null); }
+        for (java.util.Map.Entry<String, String> e : apps.entrySet()) {
+            labels.add(e.getKey().substring(0, e.getKey().indexOf('\u0000')));
+            ids.add("app:" + e.getValue());
+            android.graphics.drawable.Drawable ic = null;
+            try { ic = pm.getApplicationIcon(e.getValue()); } catch (Throwable ignored) { }
+            icons.add(ic);
+        }
+        android.widget.BaseAdapter ad = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return labels.size(); }
+            @Override public Object getItem(int p) { return ids.get(p); }
+            @Override public long getItemId(int p) { return p; }
+            @Override public View getView(int p, View cv, ViewGroup parent) {
+                LinearLayout row = new LinearLayout(DashboardActivity.this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(18), dp(10), dp(18), dp(10));
+                android.widget.ImageView iv = new android.widget.ImageView(DashboardActivity.this);
+                if (icons.get(p) != null) iv.setImageDrawable(icons.get(p));
+                row.addView(iv, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                TextView tv = text(labels.get(p), 17, cText, false);
+                tv.setPadding(dp(14), 0, dp(14), 0);
+                row.addView(tv);
+                return row;
+            }
+        };
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("اختر برنامج للقائمة", "Pick an app"))
+                .setAdapter(ad, (d, w) -> {
+                    java.util.List<String> l = railItems();
+                    if (l.size() >= 8) { Toast.makeText(this, t("الحد 8 برامج، شل واحد أول", "Max 8 items"), Toast.LENGTH_LONG).show(); return; }
+                    l.add(ids.get(w));
+                    saveRail(l);
+                })
+                .setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
     private View railButton(String icon, String label, View.OnClickListener l) {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
@@ -505,21 +650,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         railBtns = new LinearLayout(this);
         railBtns.setOrientation(LinearLayout.VERTICAL);
         rail.addView(railBtns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        View cpBtn = railButton("▶", "CarPlay", v -> showCarPlayPane());
-        cpBtn.setOnLongClickListener(v -> { openChooser("carplay"); return true; });
-        railBtns.addView(cpBtn);
-        View dkBtn = railButton("🧭", t("ملك الصحراء", "Desert King"), v -> showDesertPane());
-        dkBtn.setOnLongClickListener(v -> { openChooser("dk"); return true; });
-        railBtns.addView(dkBtn);
-        View ytBtn = railButton("▶︎", "YouTube", v -> showYouTubePane());
-        ytBtn.setOnLongClickListener(v -> { openChooser("yt"); return true; });
-        railBtns.addView(ytBtn);
-        railBtns.addView(railButton("🗺", t("ملاحة السيارة", "Car nav"), v -> launch(CAR_NAV)));
-        railBtns.addView(railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings()));
-        railBtns.addView(railButton("✕", t("إغلاق", "Close"), v -> finishAndRemoveTask()));
-        // آخر زر بدون مسافة تحته، عشان ينتهي مع حد النافذة.
-        View lastBtn = railBtns.getChildAt(railBtns.getChildCount() - 1);
-        ((LinearLayout.LayoutParams) lastBtn.getLayoutParams()).bottomMargin = 0;
+        fillRail();
         rail.getViewTreeObserver().addOnGlobalLayoutListener(this::alignRail);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.MATCH_PARENT);
 
@@ -2313,6 +2444,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                             .setItems(names, (d, i) -> { prefs.edit().putFloat("heroWeight", opts[i]).apply(); build(); })
                             .show();
                 }));
+        v.addView(sRow(dlg, "☰", t("القائمة الجانبية", "Side menu"), t("أضف أي برنامج على النظام، رتّب أو شيل (أو اضغط مطولاً على أي زر فيها)", "Add any installed app, reorder or remove"), "", this::customizeRail));
         v.addView(sRow(dlg, "↺", t("التوزيع الافتراضي", "Default layout"), t("يرجّع مقاس النافذة والبطاقات", "Resets window and cards size"), "", () -> prefs.edit().remove("heroWeight").apply()));
 
         // ── CarPlay
