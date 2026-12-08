@@ -64,6 +64,12 @@
             android:name=".FloatingButtonService"
             android:exported="false" />
 
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="com.hishamads.gambar.probe.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".UsbAutoAccept"
             android:label="قمر قنبر — موافقة USB تلقائية"

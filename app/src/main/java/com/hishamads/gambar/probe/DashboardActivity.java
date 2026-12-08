@@ -2371,10 +2371,21 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         close.setGravity(Gravity.CENTER);
         close.setPadding(dp(30), dp(12), dp(30), dp(12));
         close.setOnClickListener(x -> dlg.dismiss());
+        TextView manual = text(t("تثبيت يدوي", "Manual install"), 18, cAccent, true);
+        manual.setBackground(outlined(0, cAccent, 16));
+        manual.setGravity(Gravity.CENTER);
+        manual.setPadding(dp(24), dp(12), dp(24), dp(12));
+        manual.setVisibility(Updater.downloaded(this) ? View.VISIBLE : View.GONE);
+        manual.setOnClickListener(x -> { if (!Updater.manualInstall(this)) Toast.makeText(this, t("نزّل التحديث أول", "Download first"), Toast.LENGTH_LONG).show(); });
+        LinearLayout btns = new LinearLayout(this);
+        btns.setGravity(Gravity.END);
+        btns.addView(manual);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.gravity = Gravity.END;
-        cl.setMargins(0, dp(18), 0, 0);
-        v.addView(close, cl);
+        cl.setMargins(dp(12), 0, 0, 0);
+        btns.addView(close, cl);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bl.setMargins(0, dp(18), 0, 0);
+        v.addView(btns, bl);
         dlg.setContentView(v);
         dlg.show();
         if (dlg.getWindow() != null) {
@@ -2387,6 +2398,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             pb.setIndeterminate(p < 0 && !done);
             if (p >= 0) { pb.setProgress(p); pct.setText(p + "%"); }
             if (done && p < 0) pb.setVisibility(View.INVISIBLE);
+            if (Updater.downloaded(this) && (done || p == 100)) manual.setVisibility(View.VISIBLE);
         }));
     }
 
