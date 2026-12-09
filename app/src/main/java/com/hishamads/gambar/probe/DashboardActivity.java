@@ -413,12 +413,35 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     /** بعد تغيير مقاس النافذة نعيد تشغيل CarPlay بالمقاس الجديد حتى ما تنمط الصورة. */
     private void afterResize() {
         if (dongle == null || !dongle.isRunning()) return;
+        // الافتراضي: نحتفظ بالاتصال ونضبط الصورة على المقاس الجديد بدون قطع (مع أشرطة لو اختلفت النسبة).
+        if (!reconnectOnResize()) { cpView.post(this::fitVideo); return; }
         String pm = paneMode;
         stopInWindow();
         cpOverlay.setVisibility(View.VISIBLE);
         carplayStatus.setText(t("يضبط CarPlay على المقاس الجديد…", "Resizing CarPlay…"));
         // الدنقل يحتاج وقت يرجع يستقبل بعد الإيقاف، الإعادة السريعة كانت تعلّقه.
         ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else if ("carplay".equals(pm)) showCarPlayPane(); else startCarPlayBg(); }, 2200);
+    }
+
+    private boolean reconnectOnResize() { return prefs.getBoolean("cpReconnectResize", false); }
+
+    // مكان صورة CarPlay داخل السطح بعد الضبط (للمس)
+    private float vLeft, vTop, vW = 1, vH = 1;
+
+    /** يضبط صورة CarPlay على مقاس النافذة الحالي مع حفظ النسبة (بدون إعادة اتصال). */
+    private void fitVideo() {
+        if (cpView == null) return;
+        int w = cpView.getWidth(), h = cpView.getHeight();
+        if (w == 0 || h == 0) return;
+        if (dongle == null || dongle.width() == 0) { cpView.setTransform(null); vLeft = 0; vTop = 0; vW = w; vH = h; return; }
+        float va = dongle.width() / (float) dongle.height(), wa = w / (float) h;
+        float sx = 1f, sy = 1f;
+        if (wa > va) sx = va / wa; else sy = wa / va;
+        if (Math.abs(sx - 1f) < 0.02f && Math.abs(sy - 1f) < 0.02f) { sx = 1f; sy = 1f; }
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(sx, sy, w / 2f, h / 2f);
+        cpView.setTransform(m);
+        vW = w * sx; vH = h * sy; vLeft = (w - vW) / 2f; vTop = (h - vH) / 2f;
     }
 
     // مراقب: لو ما وصلت صورة CarPlay خلال المدة، نعيد المحاولة بدل ما تعلق الشاشة (حد 3 مرات).
@@ -856,6 +879,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         // سطح عرض CarPlay داخل النافذة (الدنقل مباشرة)
         cpView = new android.view.TextureView(this);
         cpView.setVisibility(View.INVISIBLE);
+        cpView.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t2 != ob - ot) v.post(this::fitVideo); });
         hero.addView(cpView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
 
@@ -1205,6 +1229,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 @Override public void videoStarted() { ui.post(() -> {
                     cpRetries = 0;
                     ui.removeCallbacks(cpWatch);
+                    fitVideo();
                     cpView.setAlpha(1f);
                     if (cpShown()) cpOverlay.setVisibility(View.GONE);
                 }); }
@@ -2114,7 +2139,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         int act = e.getActionMasked();
         int a = act == android.view.MotionEvent.ACTION_DOWN ? 14 : act == android.view.MotionEvent.ACTION_MOVE ? 15
                 : (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) ? 16 : -1;
-        if (a > 0 && w > 0 && h > 0) dongle.touch(e.getX() / w, e.getY() / h, a);
+        if (a > 0 && w > 0 && h > 0) {
+            float x = (e.getX() - vLeft) / Math.max(1f, vW), y = (e.getY() - vTop) / Math.max(1f, vH);
+            dongle.touch(Math.max(0f, Math.min(1f, x)), Math.max(0f, Math.min(1f, y)), a);
+        }
         if (a == 16 && prefs.getBoolean("touchDiag", false)) {
             final CarlinkDongle dg = dongle;
             ui.postDelayed(() -> { if (dg != null) paneClose.setText(t("✕  إغلاق", "✕  Close") + "   لمس ✓" + dg.touchOk + " ✗" + dg.touchFail
@@ -2169,8 +2197,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             // لو كان في التقسيم بمقاس ثاني، نعيد تشغيله بمقاس النافذة كاملة.
             heroFrame.post(() -> {
                 float want = cpView.getWidth() / (float) Math.max(1, cpView.getHeight()), have = dongle != null ? dongle.width() / (float) Math.max(1, dongle.height()) : want;
-                if (cpView.getWidth() > 0 && Math.abs(want - have) / want > 0.06f) afterResize();
-                else { cpView.setAlpha(0f); attachVideo(); armCpWatch(6000); }
+                if (reconnectOnResize() && cpView.getWidth() > 0 && Math.abs(want - have) / want > 0.06f) afterResize();
+                else { fitVideo(); cpView.setAlpha(0f); attachVideo(); armCpWatch(6000); }
             });
             return;
         }
@@ -2360,7 +2388,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 if (dongle != null && dongle.isRunning()) {
                     // لو CarPlay شغّال بمقاس ثاني نعيد تشغيله بمقاس النص الفوقي حتى ما تنمط الصورة.
                     float want = cpView.getWidth() / (float) Math.max(1, cpView.getHeight()), have = dongle.width() / (float) Math.max(1, dongle.height());
-                    if (Math.abs(want - have) / want > 0.06f) afterResize(); else attachVideo();
+                    if (reconnectOnResize() && Math.abs(want - have) / want > 0.06f) afterResize(); else { fitVideo(); attachVideo(); }
                 } else startInWindow();
             });
         });
@@ -2542,6 +2570,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         v.addView(sRow(dlg, "▦", t("الدقة", "Resolution"), t("الأكبر = أيقونات أصغر", "Larger = smaller icons"), resName(prefs.getInt("cpWidth", 0)) + "  ▾", this::pickRes));
         v.addView(sRow(dlg, "◎", t("حجم الأيقونات (DPI)", "Icon density (DPI)"), t("الأقل = أصغر", "Lower = smaller"), prefs.getInt("cpDpi", 160) + "  ▾", this::pickDpi));
         boolean boxM = "box".equals(prefs.getString("micSrc", "car"));
+        boolean rr = reconnectOnResize();
+        v.addView(sRow(dlg, "⤢", t("عند تكبير النافذة أو تصغيرها", "When the window is resized"),
+                t("الاحتفاظ بالاتصال: فوري مع أشرطة بسيطة. إعادة الاتصال: مقاس مضبوط لكن ينقطع ثواني", "Keep: instant, may letterbox. Reconnect: exact fit, few seconds"),
+                rr ? t("إعادة الاتصال", "Reconnect") : t("الاحتفاظ بالاتصال", "Keep connection"), () -> prefs.edit().putBoolean("cpReconnectResize", !rr).apply()));
         v.addView(sRow(dlg, "🎙", t("مصدر المايك", "Microphone source"),
                 t("للمكالمات وسيري وجيميناي. إذا ما سمعوك جرّب الثاني", "For calls, Siri and Gemini. If they can't hear you, try the other"),
                 boxM ? t("الدنقل / الجوال", "Dongle / phone") : t("مايك السيارة", "Car mic"), () -> {
