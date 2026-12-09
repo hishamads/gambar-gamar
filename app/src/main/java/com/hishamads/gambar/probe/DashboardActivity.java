@@ -495,6 +495,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             b.setOnLongClickListener(v -> { railItemMenu(fid); return true; });
             railBtns.addView(b);
         }
+        // في ملء الشاشة: زر تصغير بارز أول القائمة يرجّع الوضع الطبيعي.
+        if (fullscreen) {
+            View sh = railButton("⤡", t("تصغير", "Shrink"), v -> setFullscreen(false));
+            sh.setBackground(round(cAccent, 18));
+            ((TextView) ((LinearLayout) sh).getChildAt(0)).setTextColor(0xFF141821);
+            ((TextView) ((LinearLayout) sh).getChildAt(1)).setTextColor(0xFF141821);
+            railBtns.addView(sh, 0);
+        }
         View set = railButton("⚙", t("الإعدادات", "Settings"), v -> showSettings());
         set.setOnLongClickListener(v -> { customizeRail(); return true; });
         railBtns.addView(set);
@@ -2333,7 +2341,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void setFullscreen(boolean on) {
         fullscreen = on;
         int v = on ? View.GONE : View.VISIBLE;
-        // القائمة الجانبية تبقى ثابتة حتى في ملء الشاشة.
+        // القائمة الجانبية تبقى ثابتة حتى في ملء الشاشة، وفيها زر «تصغير».
+        fillRail();
         for (View x : new View[]{topView, cardsView, cardsGrip}) if (x != null) x.setVisibility(v);
         if (fullBtn != null) {
             fullBtn.setVisibility(on ? View.VISIBLE : View.GONE);
