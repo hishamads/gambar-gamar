@@ -2333,7 +2333,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void setFullscreen(boolean on) {
         fullscreen = on;
         int v = on ? View.GONE : View.VISIBLE;
-        for (View x : new View[]{railView, topView, cardsView, cardsGrip}) if (x != null) x.setVisibility(v);
+        // القائمة الجانبية تبقى ثابتة حتى في ملء الشاشة.
+        for (View x : new View[]{topView, cardsView, cardsGrip}) if (x != null) x.setVisibility(v);
         if (fullBtn != null) {
             fullBtn.setVisibility(on ? View.VISIBLE : View.GONE);
             fullBtn.setAlpha(1f);
