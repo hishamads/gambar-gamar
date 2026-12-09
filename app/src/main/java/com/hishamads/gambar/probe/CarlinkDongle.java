@@ -260,13 +260,19 @@ public class CarlinkDongle {
         }
     }
 
+    private volatile boolean firstRendered;
+
     private void drain() {
         MediaCodec c = codec;
         if (c == null) return;
         try {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int o;
-            while ((o = c.dequeueOutputBuffer(info, 0)) >= 0) c.releaseOutputBuffer(o, true);
+            while ((o = c.dequeueOutputBuffer(info, 0)) >= 0) {
+                c.releaseOutputBuffer(o, true);
+                // نبلّغ إن الصورة بدأت بس لما تنعرض أول صورة فعلاً (مو لما يتجهز الفك).
+                if (!firstRendered) { firstRendered = true; ui.videoStarted(); }
+            }
         } catch (Throwable ignored) { }
     }
 
@@ -284,7 +290,7 @@ public class CarlinkDongle {
                 codec.configure(f, surface, null, 0);
                 codec.start();
                 codecW = w; codecH = h;
-                ui.videoStarted();
+                firstRendered = false;
                 ui.status("");
             }
             int idx = codec.dequeueInputBuffer(10000);

@@ -415,8 +415,33 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (dongle == null || !dongle.isRunning()) return;
         String pm = paneMode;
         stopInWindow();
-        ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else if ("carplay".equals(pm)) showCarPlayPane(); else startCarPlayBg(); }, 900);
+        cpOverlay.setVisibility(View.VISIBLE);
+        carplayStatus.setText(t("يضبط CarPlay على المقاس الجديد…", "Resizing CarPlay…"));
+        // الدنقل يحتاج وقت يرجع يستقبل بعد الإيقاف، الإعادة السريعة كانت تعلّقه.
+        ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else if ("carplay".equals(pm)) showCarPlayPane(); else startCarPlayBg(); }, 2200);
     }
+
+    // مراقب: لو ما وصلت صورة CarPlay خلال المدة، نعيد المحاولة بدل ما تعلق الشاشة (حد 3 مرات).
+    private int cpRetries;
+    private final Runnable cpWatch = () -> {
+        if (!cpShown() || !cpWanted) return;
+        if (dongle != null && dongle.isRunning() && cpRetries == 0) {
+            // أول مرة: نعيد ربط السطح ونطلب صورة كاملة بدون قطع الاتصال
+            cpRetries++;
+            attachVideo();
+            armCpWatch(6000);
+            return;
+        }
+        if (cpRetries >= 3) { carplayStatus.setText(t("CarPlay ما رد. افصل الدنقل وركّبه", "CarPlay not responding. Replug the dongle")); return; }
+        cpRetries++;
+        carplayStatus.setText(t("CarPlay علّق، أعيد الاتصال (", "CarPlay stuck, reconnecting (") + cpRetries + "/3)…");
+        cpOverlay.setVisibility(View.VISIBLE);
+        String pm = paneMode;
+        stopInWindow();
+        ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else showCarPlayPane(); }, 2500);
+    };
+
+    private void armCpWatch(long ms) { ui.removeCallbacks(cpWatch); ui.postDelayed(cpWatch, ms); }
 
     /** يرجّع التوزيع الافتراضي للنافذة والبطاقات. */
     private void resetLayout() {
@@ -1149,8 +1174,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (CarlinkDongle.find(this) == null) { carplayStatus.setText(t("الدنقل غير موصول", "Dongle not connected")); return; }
         try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(AUTOKIT); } catch (Throwable ignored) { }
         boolean show = cpShown();
-        if (show) cpView.setVisibility(View.VISIBLE);
+        if (show) { cpView.setVisibility(View.VISIBLE); cpView.setAlpha(0f); } // نخفي آخر صورة قديمة لين توصل صورة جديدة
         carplayStatus.setText(t("جاري الاتصال بالدنقل…", "Connecting to dongle…"));
+        if (show) armCpWatch(15000);
         cpView.post(() -> {
             // بالخلفية ما نحتاج سطح عرض: الصوت والأغاني والأزرار فقط.
             boolean vis = cpShown();
@@ -1174,7 +1200,12 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                         }
                     });
                 }
-                @Override public void videoStarted() { ui.post(() -> { if (cpShown()) cpOverlay.setVisibility(View.GONE); }); }
+                @Override public void videoStarted() { ui.post(() -> {
+                    cpRetries = 0;
+                    ui.removeCallbacks(cpWatch);
+                    cpView.setAlpha(1f);
+                    if (cpShown()) cpOverlay.setVisibility(View.GONE);
+                }); }
                 @Override public void media(String json) { ui.post(() -> onMediaJson(json)); }
                 @Override public void cover(byte[] jpeg) {
                     android.graphics.Bitmap bm = null;
@@ -2136,7 +2167,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             // لو كان في التقسيم بمقاس ثاني، نعيد تشغيله بمقاس النافذة كاملة.
             heroFrame.post(() -> {
                 float want = cpView.getWidth() / (float) Math.max(1, cpView.getHeight()), have = dongle != null ? dongle.width() / (float) Math.max(1, dongle.height()) : want;
-                if (cpView.getWidth() > 0 && Math.abs(want - have) / want > 0.06f) afterResize(); else attachVideo();
+                if (cpView.getWidth() > 0 && Math.abs(want - have) / want > 0.06f) afterResize();
+                else { cpView.setAlpha(0f); attachVideo(); armCpWatch(6000); }
             });
             return;
         }
