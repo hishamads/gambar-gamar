@@ -423,7 +423,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     // مراقب: لو ما وصلت صورة CarPlay خلال المدة، نعيد المحاولة بدل ما تعلق الشاشة (حد 3 مرات).
     private int cpRetries;
-    private final Runnable cpWatch = () -> {
+    private final Runnable cpWatch = new Runnable() { @Override public void run() { cpWatchRun(); } };
+
+    private void cpWatchRun() {
         if (!cpShown() || !cpWanted) return;
         if (dongle != null && dongle.isRunning() && cpRetries == 0) {
             // أول مرة: نعيد ربط السطح ونطلب صورة كاملة بدون قطع الاتصال
@@ -439,7 +441,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         String pm = paneMode;
         stopInWindow();
         ui.postDelayed(() -> { if ("split".equals(pm)) showSplitPane(); else showCarPlayPane(); }, 2500);
-    };
+    }
 
     private void armCpWatch(long ms) { ui.removeCallbacks(cpWatch); ui.postDelayed(cpWatch, ms); }
 
