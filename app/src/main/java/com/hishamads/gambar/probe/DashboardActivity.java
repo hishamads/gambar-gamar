@@ -614,6 +614,34 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     /** نافذة التخصيص: الترتيب الحالي مع تحريك وإزالة، وإضافة برنامج، والرجوع للافتراضي. */
+    /** معلومات الشاشة اللي تحدد أي نسخة APK تنفع: أندرويد، المعالج، الكثافة، وخدمات قوقل. */
+    private void unitInfo() {
+        StringBuilder sb = new StringBuilder();
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        sb.append(t("أندرويد: ", "Android: ")).append(Build.VERSION.RELEASE).append("  (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append(t("المعالج (ABI): ", "ABI: ")).append(android.text.TextUtils.join(", ", Build.SUPPORTED_ABIS)).append('\n');
+        sb.append(t("نظام 64-بت: ", "64-bit: ")).append(Build.SUPPORTED_64_BIT_ABIS.length > 0 ? "✓" : "✗").append('\n');
+        sb.append(t("الشاشة: ", "Screen: ")).append(dm.widthPixels).append('×').append(dm.heightPixels).append("   ").append(dm.densityDpi).append(" dpi\n");
+        sb.append(t("الجهاز: ", "Device: ")).append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" / ").append(Build.HARDWARE).append('\n');
+        String[][] pk = {{"com.google.android.gms", t("خدمات قوقل بلاي", "Play services")}, {"com.android.vending", t("متجر بلاي", "Play Store")},
+                {"com.google.android.gsf", "Google Services Framework"}, {"com.google.android.webview", "WebView"}, {"com.android.webview", "WebView (AOSP)"},
+                {"com.google.android.youtube", "YouTube"}, {"com.google.android.apps.maps", "Google Maps"}};
+        sb.append('\n');
+        for (String[] p : pk) {
+            String v;
+            try { v = getPackageManager().getPackageInfo(p[0], 0).versionName; } catch (Throwable e) { v = null; }
+            if (v == null && p[0].contains("webview")) continue;
+            sb.append(v != null ? "✓ " : "✗ ").append(p[1]).append(v != null ? ":  " + v : t(":  غير موجود", ":  not installed")).append('\n');
+        }
+        TextView tv = text(sb.toString(), 15, cText, false);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(22), dp(8), dp(22), dp(8));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("معلومات الشاشة", "Head unit info")).setView(sv).setPositiveButton(t("تم", "OK"), null).show();
+    }
+
     private void customizeRail() {
         java.util.List<String> l = railItems();
         String[] items = new String[l.size()];
@@ -2559,6 +2587,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                             .setItems(names, (d, i) -> { prefs.edit().putFloat("heroWeight", opts[i]).apply(); build(); })
                             .show();
                 }));
+        v.addView(sRow(dlg, "📱", t("معلومات الشاشة", "Head unit info"), t("أندرويد، المعالج، الكثافة، خدمات قوقل — لاختيار نسخ التطبيقات المتوافقة", "Android, CPU, density, Google services"), "", this::unitInfo));
         v.addView(sRow(dlg, "☰", t("القائمة الجانبية", "Side menu"), t("أضف أي برنامج على النظام، رتّب أو شيل (أو اضغط مطولاً على أي زر فيها)", "Add any installed app, reorder or remove"), "", this::customizeRail));
         v.addView(sRow(dlg, "↺", t("التوزيع الافتراضي", "Default layout"), t("يرجّع مقاس النافذة والبطاقات", "Resets window and cards size"), "", () -> prefs.edit().remove("heroWeight").apply()));
 
