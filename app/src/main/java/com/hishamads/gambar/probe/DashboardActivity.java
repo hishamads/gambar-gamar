@@ -541,7 +541,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 case "dk": b = railButton("🧭", railLabel(id), v -> showDesertPane()); break;
                 case "yt": b = railButton("▶︎", "YouTube", v -> showYouTubePane()); break;
                 case "nav": b = railButton("🗺", railLabel(id), v -> launch(CAR_NAV)); break;
-                case "gm": b = railButton("📍", railLabel(id), v -> showMapsPane()); break;
+                case "gm": b = railButton("📍", railLabel(id), v -> openWeb("https://www.google.com/maps?hl=ar", this::showMapsPane)); break;
                 default: {
                     String pkg = id.substring(4);
                     android.graphics.drawable.Drawable ic = null;
@@ -587,6 +587,10 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private void launchInWindow(String pkg) {
         Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) { Toast.makeText(this, t("ما قدرت أفتح البرنامج", "Can't open app"), Toast.LENGTH_SHORT).show(); return; }
+        launchInWindow(i, pkg);
+    }
+
+    private void launchInWindow(Intent i, String pkg) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (prefs.getInt("freeformFail", 0) >= 3 && !prefs.getBoolean("freeformTip", false)) {
             prefs.edit().putBoolean("freeformTip", true).apply();
@@ -607,7 +611,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             startActivity(i, o.toBundle());
         } catch (Throwable e) {
             winPkg = null;
-            launch(pkg);
+            try { startActivity(i); } catch (Throwable e2) { Toast.makeText(this, t("ما قدرت أفتح البرنامج", "Can't open app"), Toast.LENGTH_SHORT).show(); }
         }
     }
 
@@ -2280,6 +2284,48 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     // ---------- قوقل ماب (الموقع) داخل النافذة: ما يحتاج خدمات قوقل بلاي ----------
     private int gmFails;
 
+    /** المتصفح المختار لصفحات الويب (فارغ = داخل نافذة قمر قنبر). */
+    private String browserPkg() {
+        String p = prefs.getString("browser", "");
+        if (p.isEmpty()) return "";
+        try { getPackageManager().getPackageInfo(p, 0); return p; } catch (Throwable e) { return ""; }
+    }
+
+    /** يفتح الرابط في المتصفح المختار (بحدود النافذة إن أمكن)، أو داخل قمر قنبر. */
+    private void openWeb(String url, Runnable internal) {
+        String p = browserPkg();
+        if (p.isEmpty()) { internal.run(); return; }
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setPackage(p);
+        launchInWindow(i, p);
+    }
+
+    /** نافذة اختيار المتصفح الافتراضي: الداخلي أو أي متصفح مثبت. */
+    private void pickBrowser() {
+        PackageManager pm = getPackageManager();
+        Intent vi = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"));
+        java.util.List<String> pk = new java.util.ArrayList<>(), names = new java.util.ArrayList<>();
+        pk.add(""); names.add("🌙  " + t("داخل نافذة قمر قنبر (المحرك القديم)", "Inside Qamar window (old engine)"));
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(vi, PackageManager.MATCH_ALL)) {
+            String p = ri.activityInfo.packageName;
+            if (pk.contains(p) || p.equals(getPackageName())) continue;
+            pk.add(p); names.add("🌐  " + ri.loadLabel(pm));
+        }
+        int sel = Math.max(0, pk.indexOf(browserPkg()));
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("المتصفح لصفحات الويب", "Browser for web pages"))
+                .setSingleChoiceItems(names.toArray(new String[0]), sel, (d, w) -> {
+                    prefs.edit().putString("browser", pk.get(w)).apply();
+                    d.dismiss();
+                    if (gmView != null && !pk.get(w).isEmpty()) { killWeb(gmView); gmView = null; if ("gm".equals(paneMode)) showIdle(); }
+                })
+                .setNegativeButton(t("إلغاء", "Cancel"), null).show();
+    }
+
+    private String browserLabel() {
+        String p = browserPkg();
+        if (p.isEmpty()) return t("داخلي", "Built-in");
+        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(p, 0)).toString(); } catch (Throwable e) { return p; }
+    }
+
     private void showMapsPane() {
         hideAllPanes();
         paneMode = "gm";
@@ -2659,6 +2705,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                             .show();
                 }));
         v.addView(sRow(dlg, "📱", t("معلومات الشاشة", "Head unit info"), t("أندرويد، المعالج، الكثافة، خدمات قوقل — لاختيار نسخ التطبيقات المتوافقة", "Android, CPU, density, Google services"), "", this::unitInfo));
+        v.addView(sRow(dlg, "🌐", t("المتصفح الافتراضي", "Default browser"), t("يفتح فيه قوقل ماب وروابط الويب. المتصفح الحديث (مثل Fennec) أفضل من الداخلي", "Opens Google Maps and web links"), browserLabel(), this::pickBrowser));
         v.addView(sRow(dlg, "☰", t("القائمة الجانبية", "Side menu"), t("أضف أي برنامج على النظام، رتّب أو شيل (أو اضغط مطولاً على أي زر فيها)", "Add any installed app, reorder or remove"), "", this::customizeRail));
         v.addView(sRow(dlg, "↺", t("التوزيع الافتراضي", "Default layout"), t("يرجّع مقاس النافذة والبطاقات", "Resets window and cards size"), "", () -> prefs.edit().remove("heroWeight").apply()));
 
