@@ -2278,6 +2278,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     // ---------- قوقل ماب (الموقع) داخل النافذة: ما يحتاج خدمات قوقل بلاي ----------
+    private int gmFails;
+
     private void showMapsPane() {
         hideAllPanes();
         paneMode = "gm";
@@ -2307,6 +2309,18 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                     // نمنع تحويله لتطبيق قوقل ماب (اللي ما يشتغل بدون خدمات قوقل)، ويبقى داخل النافذة.
                     return !"http".equals(sc) && !"https".equals(sc);
                 }
+                @Override public void onReceivedError(android.webkit.WebView v, android.webkit.WebResourceRequest r, android.webkit.WebResourceError e) {
+                    if (!r.isForMainFrame()) return;
+                    // النت مقطوع أو ما وصل لقوقل: صفحة واضحة، ونعيد المحاولة لحالنا كل 5 ثواني
+                    gmFails++;
+                    String alt = gmFails % 2 == 1 ? "https://maps.google.com/?hl=ar" : "https://www.google.com/maps?hl=ar";
+                    v.loadDataWithBaseURL(null, "<html><body style='background:#141821;color:#eee;font-family:sans-serif;text-align:center;padding-top:18%' dir='rtl'>"
+                            + "<div style='font-size:42px'>📡</div><div style='font-size:24px;margin:14px'>" + t("ما قدرت أوصل لقوقل ماب", "Can't reach Google Maps") + "</div>"
+                            + "<div style='font-size:16px;color:#aaa'>" + t("تأكد إن نت الشاشة شغّال. أعيد المحاولة لحالي…", "Check the head unit's internet. Retrying…")
+                            + "<br><br>" + e.getDescription() + " (" + gmFails + ")</div></body></html>", "text/html", "utf-8", null);
+                    ui.postDelayed(() -> { if (gmView == v && "gm".equals(paneMode)) v.loadUrl(alt); }, 5000);
+                }
+                @Override public void onPageFinished(android.webkit.WebView v, String url) { if (url != null && url.contains("google.")) gmFails = 0; }
             });
             heroFrame.addView(w, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             w.loadUrl("https://www.google.com/maps?hl=ar");
