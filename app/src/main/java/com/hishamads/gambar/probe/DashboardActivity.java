@@ -2303,6 +2303,34 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         launchInWindow(i, p);
     }
 
+    private void loginInBrowser() {
+        PackageManager pm = getPackageManager();
+        String p = browserPkg();
+        if (p.isEmpty()) {
+            for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com")), PackageManager.MATCH_ALL)) {
+                String q = ri.activityInfo.packageName;
+                if (q.contains("fennec") || q.contains("firefox") || q.contains("chrome") || q.contains("cromite") || q.contains("brave")) { p = q; break; }
+            }
+        }
+        if (p.isEmpty()) {
+            new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("تسجيل الدخول", "Sign in"))
+                    .setMessage(t("قوقل ترفض تسجيل الدخول من محرك الويب القديم في الشاشة.\n\nثبّت متصفح حديث مثل Fennec من F-Droid، واختره من الإعدادات ← «المتصفح الافتراضي»، وسجّل دخولك فيه.",
+                            "Google rejects sign-in from the head unit's old web engine. Install a modern browser like Fennec and pick it in Settings → Default browser."))
+                    .setPositiveButton(t("فهمت", "OK"), null).show();
+            return;
+        }
+        final String bp = p;
+        new AlertDialog.Builder(this, R.style.QDialog).setTitle(t("تسجيل الدخول", "Sign in"))
+                .setMessage(t("قوقل ترفض تسجيل الدخول من محرك الويب القديم. أفتح قوقل ماب في المتصفح الحديث وأخليه الافتراضي؟", "Open Google Maps in the modern browser and make it the default?"))
+                .setPositiveButton(t("نعم", "Yes"), (d, w) -> {
+                    prefs.edit().putString("browser", bp).apply();
+                    if (gmView != null) { killWeb(gmView); gmView = null; }
+                    showIdle();
+                    openWeb("https://accounts.google.com/ServiceLogin?continue=https://www.google.com/maps", this::showMapsPane);
+                })
+                .setNegativeButton(t("لا", "No"), null).show();
+    }
+
     /** نافذة اختيار المتصفح الافتراضي: الداخلي أو أي متصفح مثبت. */
     private void pickBrowser() {
         PackageManager pm = getPackageManager();
@@ -2356,6 +2384,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             w.setWebViewClient(new android.webkit.WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
                     String sc = r.getUrl().getScheme();
+                    String host = r.getUrl().getHost();
+                    // قوقل ترفض تسجيل الدخول من المحرك القديم (خطأ 401)، فنفتح قوقل ماب في متصفح حديث مثبت.
+                    if (host != null && host.startsWith("accounts.google.")) { loginInBrowser(); return true; }
                     // نمنع تحويله لتطبيق قوقل ماب (اللي ما يشتغل بدون خدمات قوقل)، ويبقى داخل النافذة.
                     return !"http".equals(sc) && !"https".equals(sc);
                 }
