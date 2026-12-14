@@ -689,9 +689,13 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         String[] basics = {"cp", "dk", "yt", "gm", "nav"};
         java.util.List<String> labels = new java.util.ArrayList<>(), ids = new java.util.ArrayList<>();
         java.util.List<android.graphics.drawable.Drawable> icons = new java.util.ArrayList<>();
-        for (String b : basics) if (!cur.contains(b)) { labels.add("★ " + railLabel(b)); ids.add(b); icons.add(null); }
+        for (String b : basics) if (!cur.contains(b)) {
+            boolean inWin = !"nav".equals(b);
+            labels.add("★ " + railLabel(b) + (inWin ? t("  — داخل النافذة", "  — in the window") : ""));
+            ids.add(b); icons.add(null);
+        }
         for (java.util.Map.Entry<String, String> e : apps.entrySet()) {
-            labels.add(e.getKey().substring(0, e.getKey().indexOf('\u0000')));
+            labels.add(e.getKey().substring(0, e.getKey().indexOf('\u0000')) + t("  (تطبيق)", "  (app)"));
             ids.add("app:" + e.getValue());
             android.graphics.drawable.Drawable ic = null;
             try { ic = pm.getApplicationIcon(e.getValue()); } catch (Throwable ignored) { }
