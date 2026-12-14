@@ -53,7 +53,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     private android.view.TextureView cpView;
     private LinearLayout cpOverlay;
     private TextView paneClose;
-    private android.webkit.WebView ytView;
+    private android.webkit.WebView ytView, gmView;
     private String paneMode = "";
     private CarlinkDongle dongle;
     private FrameLayout heroFrame;
@@ -163,6 +163,14 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         applyBrightness();
         // CarPlay يتبع الوقت: ليلي بالليل ونهاري بالنهار، بدون إعادة اتصال.
         if (wasNight != night && dongle != null) dongle.setNight(cpNight());
+    }
+
+    /** زر الرجوع: يرجع صفحة داخل قوقل ماب أو يوتيوب بدل ما يقفل التطبيق. */
+    @Override public void onBackPressed() {
+        android.webkit.WebView w = "gm".equals(paneMode) ? gmView : "yt".equals(paneMode) ? ytView : null;
+        if (w != null && w.canGoBack()) { w.goBack(); return; }
+        if (!paneMode.isEmpty()) { closePane(); return; }
+        super.onBackPressed();
     }
 
     @Override protected void onStop() {
@@ -491,11 +499,16 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     // ---------- القائمة الجانبية القابلة للتخصيص ----------
-    private static final String RAIL_DEFAULT = "cp,dk,yt,nav";
+    private static final String RAIL_DEFAULT = "cp,dk,yt,gm,nav";
 
     private java.util.List<String> railItems() {
         java.util.List<String> l = new java.util.ArrayList<>();
         for (String x : prefs.getString("railItems", RAIL_DEFAULT).split(",")) if (!x.trim().isEmpty()) l.add(x.trim());
+        // قوقل ماب انضاف لاحقاً: نضيفه مرة وحدة لمن عنده قائمة محفوظة (بعد يوتيوب)
+        if (!prefs.getBoolean("gmAdded", false)) {
+            prefs.edit().putBoolean("gmAdded", true).apply();
+            if (!l.contains("gm") && l.size() < 8) { int i = l.indexOf("yt"); l.add(i >= 0 ? i + 1 : l.size(), "gm"); prefs.edit().putString("railItems", android.text.TextUtils.join(",", l)).apply(); }
+        }
         return l;
     }
 
@@ -510,6 +523,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             case "dk": return t("ملك الصحراء", "Desert King");
             case "yt": return "YouTube";
             case "nav": return t("ملاحة السيارة", "Car nav");
+            case "gm": return t("قوقل ماب", "Google Maps");
         }
         String pkg = id.startsWith("app:") ? id.substring(4) : id;
         try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
@@ -527,6 +541,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
                 case "dk": b = railButton("🧭", railLabel(id), v -> showDesertPane()); break;
                 case "yt": b = railButton("▶︎", "YouTube", v -> showYouTubePane()); break;
                 case "nav": b = railButton("🗺", railLabel(id), v -> launch(CAR_NAV)); break;
+                case "gm": b = railButton("📍", railLabel(id), v -> showMapsPane()); break;
                 default: {
                     String pkg = id.substring(4);
                     android.graphics.drawable.Drawable ic = null;
@@ -667,7 +682,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             apps.put(ri.loadLabel(pm).toString() + "\u0000" + pkg, pkg);
         }
         // الأساسية اللي انشالت ترجع تنضاف من هنا بعد
-        String[] basics = {"cp", "dk", "yt", "nav"};
+        String[] basics = {"cp", "dk", "yt", "gm", "nav"};
         java.util.List<String> labels = new java.util.ArrayList<>(), ids = new java.util.ArrayList<>();
         java.util.List<android.graphics.drawable.Drawable> icons = new java.util.ArrayList<>();
         for (String b : basics) if (!cur.contains(b)) { labels.add("★ " + railLabel(b)); ids.add(b); icons.add(null); }
@@ -745,6 +760,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         fullscreen = false;
         if (dkView != null) { try { dkView.destroy(); } catch (Throwable ignored) { } dkView = null; }
         if (ytView != null) { try { ytView.destroy(); } catch (Throwable ignored) { } ytView = null; }
+        if (gmView != null) { try { gmView.destroy(); } catch (Throwable ignored) { } gmView = null; }
         pickTheme();
         getWindow().setStatusBarColor(cBg);
         driverLeft = !"right".equals(prefs.getString("driver", "left"));
@@ -987,6 +1003,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         fullBtn.setVisibility(View.GONE);
         dkView = null;
         ytView = null;
+        gmView = null;
         paneMode = "";
 
         LinearLayout cards = new LinearLayout(this);
@@ -2185,6 +2202,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         if (dongle != null) dongle.setSurface(null);
         if (dkView != null) dkView.setVisibility(View.GONE);
         if (ytView != null) ytView.setVisibility(View.GONE);
+        if (gmView != null) gmView.setVisibility(View.GONE);
         cpOverlay.setVisibility(View.GONE);
     }
 
@@ -2210,6 +2228,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if (("yt".equals(paneMode) || ("split".equals(paneMode) && "yt".equals(splitBottom))) && ytView != null) { killWeb(ytView); ytView = null; }
         else if ("split".equals(paneMode) && "dk".equals(splitBottom) && dkView != null) { killWeb(dkView); dkView = null; }
+        else if ("gm".equals(paneMode) && gmView != null) { killWeb(gmView); gmView = null; }
         if (fullscreen) setFullscreen(false);
         showIdle();
     }
@@ -2256,6 +2275,44 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             w.loadUrl("https://m.youtube.com/");
             ytView = w;
         }
+    }
+
+    // ---------- قوقل ماب (الموقع) داخل النافذة: ما يحتاج خدمات قوقل بلاي ----------
+    private void showMapsPane() {
+        hideAllPanes();
+        paneMode = "gm";
+        paneClose.setVisibility(View.VISIBLE);
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 7);
+        if (gmView == null) {
+            android.webkit.WebView w = new android.webkit.WebView(this);
+            android.webkit.WebSettings ws = w.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setDatabaseEnabled(true);
+            ws.setGeolocationEnabled(true);
+            ws.setSupportMultipleWindows(false);
+            // قوقل يرفض تسجيل الدخول من «WebView»، فنعرّف أنفسنا كمتصفح كروم عادي.
+            String ua = ws.getUserAgentString().replace("; wv)", ")").replaceAll("Version/\\d+\\.\\d+ ", "");
+            ws.setUserAgentString(ua);
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(w, true);
+            w.setWebChromeClient(new android.webkit.WebChromeClient() {
+                @Override public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) { cb.invoke(origin, true, true); }
+            });
+            w.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v, android.webkit.WebResourceRequest r) {
+                    String sc = r.getUrl().getScheme();
+                    // نمنع تحويله لتطبيق قوقل ماب (اللي ما يشتغل بدون خدمات قوقل)، ويبقى داخل النافذة.
+                    return !"http".equals(sc) && !"https".equals(sc);
+                }
+            });
+            heroFrame.addView(w, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            w.loadUrl("https://www.google.com/maps?hl=ar");
+            gmView = w;
+        }
+        gmView.setVisibility(View.VISIBLE);
     }
 
     // ---------- التقسيم: CarPlay فوق ويوتيوب تحت ----------
