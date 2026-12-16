@@ -122,6 +122,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             mf.addDataScheme("file");
             registerReceiver(usbRx, mf);
         } catch (Throwable ignored) { }
+        try { registerReceiver(dkhRx, new android.content.IntentFilter("com.hishamads.gambar.probe.DK_STATE")); } catch (Throwable ignored) { }
         handleAuto(getIntent());
     }
 
@@ -155,6 +156,8 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        // رجعنا لقمر قنبر والهجين مو فوق البطاقة (رجوع أو هوم من داخله): البطاقة ترجع لوضعها العادي.
+        if ("dkh".equals(paneMode)) ui.post(() -> { if (resumed && "dkh".equals(paneMode)) { paneMode = ""; showIdle(); } });
         FloatingButtonService.send(this, FloatingButtonService.ACTION_HIDE);
         updateCallStatus();
         boolean wasDark = dark, wasBoost = dayBoost, wasNight = night;
@@ -615,12 +618,83 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         }
     }
 
+    // ---------- ملك الصحراء الهجين (sa.desertking.car) داخل البطاقة الكبيرة ----------
+    // أندرويد ما يسمح نعرض تطبيق داخل تطبيقنا، فنرسل للهجين مكان البطاقة ومقاسها، ويفتح نافذته فوقها
+    // بنفس المقاس (خلفيتها شفافة، واللمس خارجها يجي لنا). وكل تغيير في البطاقة نرسله له.
+    private static final String DKH = "sa.desertking.car";
+
+    private android.graphics.Rect heroRect() {
+        int[] a = new int[2];
+        heroView.getLocationOnScreen(a);
+        return new android.graphics.Rect(a[0], a[1], a[0] + heroView.getWidth(), a[1] + heroView.getHeight());
+    }
+
+    private Intent withRect(Intent i) {
+        if (heroView == null) return i;
+        android.graphics.Rect r = heroRect();
+        return i.putExtra("qq_x", r.left).putExtra("qq_y", r.top).putExtra("qq_w", r.width()).putExtra("qq_h", r.height());
+    }
+
+    private void openDkh(String mode) {
+        try { getPackageManager().getPackageInfo(DKH, 0); }
+        catch (Throwable e) { Toast.makeText(this, t("ملك الصحراء الهجين غير مثبت", "Desert King car app not installed"), Toast.LENGTH_LONG).show(); return; }
+        prefs.edit().putString("dkhMode", mode).apply();
+        if ("card".equals(mode)) {
+            hideAllPanes();
+            paneMode = "dkh";
+            paneClose.setVisibility(View.VISIBLE);
+            cpOverlay.setVisibility(View.VISIBLE);
+            carplayStatus.setText(t("ملك الصحراء الهجين يفتح في البطاقة…", "Opening Desert King in the card…"));
+        }
+        heroView.post(() -> {
+            try {
+                Intent i = withRect(new Intent().setClassName(DKH, "sa.desertking.QamarEntry").putExtra("qq_mode", mode));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(i);
+            } catch (Throwable e) {
+                Toast.makeText(this, t("نسخة ملك الصحراء الهجين قديمة، حدّثها", "Update the Desert King car app"), Toast.LENGTH_LONG).show();
+                if ("dkh".equals(paneMode)) { paneMode = ""; showIdle(); }
+            }
+        });
+    }
+
+    private void sendDkh(String cmd) {
+        try { sendBroadcast(withRect(new Intent("sa.desertking.car.QAMAR_CMD").setPackage(DKH).putExtra("qq_cmd", cmd))); }
+        catch (Throwable ignored) { }
+    }
+
+    /** حالة الهجين: رجع للبطاقة، صار بكامل الشاشة، أو انقفل. */
+    private final android.content.BroadcastReceiver dkhRx = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, Intent i) {
+            String st = i.getStringExtra("qq_state");
+            if (st == null) return;
+            if ("closed".equals(st)) {
+                if ("dkh".equals(paneMode)) { paneMode = ""; showIdle(); }
+                return;
+            }
+            prefs.edit().putString("dkhMode", st).apply();
+            if ("card".equals(st) && !"dkh".equals(paneMode)) {
+                hideAllPanes();
+                paneMode = "dkh";
+                paneClose.setVisibility(View.VISIBLE);
+                cpOverlay.setVisibility(View.VISIBLE);
+                carplayStatus.setText(t("ملك الصحراء الهجين", "Desert King"));
+                heroView.post(() -> sendDkh("bounds"));
+            }
+        }
+    };
+
     /** ضغطة طويلة على زر في القائمة: خيارات النافذة (للأساسية)، تحريك، إزالة، تخصيص. */
     private void railItemMenu(String id) {
         java.util.List<String> opts = new java.util.ArrayList<>();
         java.util.List<Runnable> acts = new java.util.ArrayList<>();
         String pane = "cp".equals(id) ? "carplay" : "dk".equals(id) ? "dk" : "yt".equals(id) ? "yt" : null;
         if (pane != null) { opts.add("⧉  " + t("خيارات النافذة", "Window options")); acts.add(() -> openChooser(pane)); }
+        if (("app:" + DKH).equals(id)) {
+            boolean lastCard = "card".equals(prefs.getString("dkhMode", "full"));
+            opts.add("▣  " + t("في البطاقة", "In the card") + (lastCard ? t("  (آخر وضع)", "  (last)") : "")); acts.add(() -> openDkh("card"));
+            opts.add("⛶  " + t("كامل الشاشة", "Full screen") + (!lastCard ? t("  (آخر وضع)", "  (last)") : "")); acts.add(() -> openDkh("full"));
+        }
         java.util.List<String> l = railItems();
         int i = l.indexOf(id);
         if (i > 0) { opts.add("▲  " + t("لفوق", "Move up")); acts.add(() -> { l.remove(i); l.add(i - 1, id); saveRail(l); }); }
@@ -921,6 +995,9 @@ public class DashboardActivity extends Activity implements CarData.Listener {
             }
         };
         heroView = hero;
+        hero.addOnLayoutChangeListener((v, l, t2, r, b, ol, ot, or, ob) -> {
+            if ("dkh".equals(paneMode) && (l != ol || t2 != ot || r != or || b != ob)) v.post(() -> sendDkh("bounds"));
+        });
         GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 dark ? new int[]{0x66101626, 0x99070A12} : new int[]{0xCCFFFFFF, 0xCCE9EDF4});
         hg.setCornerRadius(dp(26));
@@ -1012,6 +1089,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
         dkView = null;
         ytView = null;
         gmView = null;
+        if ("dkh".equals(paneMode)) ui.postDelayed(() -> openDkh("card"), 700);
         paneMode = "";
 
         LinearLayout cards = new LinearLayout(this);
@@ -1332,6 +1410,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     @Override protected void onDestroy() {
         try { unregisterReceiver(volRx); } catch (Throwable ignored) { }
         try { unregisterReceiver(usbRx); } catch (Throwable ignored) { }
+        try { unregisterReceiver(dkhRx); } catch (Throwable ignored) { }
         if (usbP != null) usbP.stop();
         if (dongle != null) dongle.stop();
         super.onDestroy();
@@ -2204,6 +2283,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
     }
 
     private void hideAllPanes() {
+        if ("dkh".equals(paneMode)) sendDkh("hide");
         layoutSplit(false);
         // CarPlay يبقى شغّال بالخلفية (الصوت والأغاني والأزرار): نخفي صورته ونوقف فكّها فقط.
         cpView.setVisibility(View.INVISIBLE);
@@ -2232,6 +2312,7 @@ public class DashboardActivity extends Activity implements CarData.Listener {
 
     /** يغلق اللي مفتوح في النافذة ويرجعها لشعار قمر قنبر. */
     private void closePane() {
+        if ("dkh".equals(paneMode)) sendDkh("close");
         if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if ("dk".equals(paneMode) && dkView != null) { killWeb(dkView); dkView = null; }
         else if (("yt".equals(paneMode) || ("split".equals(paneMode) && "yt".equals(splitBottom))) && ytView != null) { killWeb(ytView); ytView = null; }
